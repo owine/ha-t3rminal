@@ -475,7 +475,7 @@ RUN apt-get update \
 
 ARG T3_VERSION=0.1.18
 RUN case "$(uname -m)" in x86_64) a=x64 ;; aarch64) a=arm64 ;; *) exit 1 ;; esac; \
-    f="t3-${T3_VERSION}-linux-${a}.tar.gz"; cd /tmp; \
+    f="t3-${T3_VERSION}-linux-${a}.tar.gz"; cd /tmp || exit 1; \
     for n in "$f" SHA256SUMS; do \
         curl -fsSLO "https://github.com/pingdotgg/t3code/releases/download/v${T3_VERSION}/$n"; \
     done; \
@@ -745,7 +745,7 @@ git commit -m "feat: add trial app"
 
 ### Task 3: Run it on the real Home Assistant
 
-**This changes the user's Home Assistant. Get their go-ahead first.** They do steps 1 to 5 unless they give access to do it for them. The build downloads about 450 MB and needs about 2 GB of free disk space.
+**This changes the user's Home Assistant. Get their go-ahead first.** They do steps 1 to 5 unless they give access to do it for them. The build downloads about 450 MB and needs about 4 GB of free disk space (the image alone is 1.8 GB).
 
 - [ ] **Step 1: Make a backup.** Settings > System > Backups > Create backup.
 
