@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-29-t3-code-app-design.md`. This plan covers step 1 of its "Order of work" and the pass part of step 2's `config-access`. The rest gets its own plan afterwards, because this trial decides parts of it. Repeating passes while running, and `/share`, belong to that later plan.
 
-Every file below was run before this plan was written: 14 of 14 rules tests passed, removing any of the four safety rules made a test fail, and the trial passed on arm64 in Docker Desktop with Supervisor's seccomp and capability settings. Docker Desktop has no AppArmor, so only a real Home Assistant can answer the sandbox question.
+Every file below was run before this plan was written: 15 of 15 rules tests passed, removing any of five safety measures made a test fail, and the trial passed on arm64 in Docker Desktop with Supervisor's seccomp and capability settings. Docker Desktop has no AppArmor, so only a real Home Assistant can answer the sandbox question.
 
 ---
 
@@ -115,7 +115,7 @@ class Rules(unittest.TestCase):
     def apply(self, *full, dry_run=False):
         run = config_access.Pass(full, dry_run)
         run.run(self.root)
-        self.assertEqual(run.counts["errors"], 0, run.first_error)
+        self.assertEqual(run.counts["errors"], 0, run.error_paths)
         return run.counts
 
     def t3(self, script):
@@ -199,6 +199,21 @@ class Rules(unittest.TestCase):
         self.apply()
         self.assert_t3_cannot("cat secrets.yaml")
         self.assert_t3_can("echo b >> configuration.yaml")
+
+    def test_replaced_files_do_not_gain_access(self):
+        self.apply()
+        for name, mode in ((".storage/auth", 0o600), ("configuration.yaml", 0o644)):
+            temporary = self.root / Path(name).parent / "tmp"
+            with os.fdopen(os.open(temporary, os.O_CREAT | os.O_WRONLY, 0o600), "w") as new:
+                new.write("new\n")
+            temporary.chmod(mode)
+            temporary.rename(self.root / name)
+        self.apply()
+        self.assertEqual(stat.S_IMODE((self.root / ".storage/auth").stat().st_mode), 0o600)
+        mode = stat.S_IMODE((self.root / "configuration.yaml").stat().st_mode)
+        self.assertEqual(mode & 0o111, 0, oct(mode))
+        self.assert_t3_can("echo b >> configuration.yaml")
+        self.assertEqual(self.apply()["changed"], 0)
 
     def test_private_files_stay_private(self):
         key = self.write("ssh/id", "key\n", 0o600)
@@ -285,8 +300,17 @@ def acl_from_mode(mode):
 
 
 def with_t3(acl, perms):
-    """The ACL with the t3 user's entry set to perms, and a mask to match."""
-    kept = [e for e in acl if e[0] != MASK and not (e[0] == USER and e[2] == T3_UID)]
+    """The ACL with the t3 user's entry set to perms, and a mask to match.
+
+    The old mask limits what other entries really grant. Folding it into them
+    keeps a new mask from widening their access.
+    """
+    limit = next((entry_perms for tag, entry_perms, _ in acl if tag == MASK), 7)
+    kept = [
+        (tag, entry_perms & limit if tag in (USER, GROUP_OBJ, GROUP) else entry_perms, uid)
+        for tag, entry_perms, uid in acl
+        if tag != MASK and not (tag == USER and uid == T3_UID)
+    ]
     kept.append((USER, perms, T3_UID))
     mask = 0
     for tag, entry_perms, _ in kept:
@@ -319,7 +343,14 @@ class Pass:
         self.counts = dict.fromkeys(
             ("seen", "changed", "protected", "private", "kept_denied", "skipped", "errors"), 0
         )
-        self.first_error = None
+        self.private_paths = []
+        self.error_paths = []
+
+    @staticmethod
+    def note(paths, fd, name=""):
+        """Keep the first few paths for the report."""
+        if len(paths) < 20:
+            paths.append(os.path.join(os.readlink(f"/proc/self/fd/{fd}"), name).rstrip("/"))
 
     def run(self, root):
         fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
@@ -338,7 +369,7 @@ class Pass:
                 continue  # removed since it was listed
             except OSError as err:
                 self.counts["errors"] += 1
-                self.first_error = self.first_error or f"{name}: {err.strerror}"
+                self.note(self.error_paths, fd, f"{name}: {err.strerror}")
 
     def visit(self, parent, name, device, inherited, top):
         flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
@@ -377,6 +408,7 @@ class Pass:
                 return False
             if not info.st_mode & 0o077:
                 self.counts["private"] += 1
+                self.note(self.private_paths, fd)
                 return False
         self.set_access(fd, info, 7 if is_dir or info.st_mode & 0o111 else 6)
         return True
@@ -408,7 +440,8 @@ def main(argv=None):
         print(f"config-access: cannot set permissions on {args.root}: {err}", file=sys.stderr)
         return 1
     seconds = round(time.monotonic() - start, 3)
-    print(json.dumps({**run.counts, "seconds": seconds, "first_error": run.first_error}))
+    paths = {"private_paths": run.private_paths, "error_paths": run.error_paths}
+    print(json.dumps({**run.counts, "seconds": seconds, **paths}))
     return 0
 
 
@@ -419,7 +452,7 @@ if __name__ == "__main__":
 - [ ] **Step 5: Run the tests**
 
 Run: `tests/run.sh`
-Expected: `Ran 14 tests` and `OK`
+Expected: `Ran 15 tests` and `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -585,6 +618,10 @@ work=/config/t3-trial
 base=/data/t3
 access=(python3 -B /usr/lib/t3-app/config_access.py)
 
+# Nothing here needs the Supervisor, so keep its token away from agents.
+unset SUPERVISOR_TOKEN HASSIO_TOKEN
+rm -f /run/s6/container_environment/{SUPERVISOR,HASSIO}_TOKEN
+
 say() { echo "$*" | tee -a "$report"; }
 as_t3() { HOME=/data/home setpriv --reuid 1000 --regid 1000 --clear-groups "$@"; }
 
@@ -614,6 +651,14 @@ start_t3() {
 }
 
 : >"$report"
+# Start with a fresh folder, but never delete one that this app did not make.
+# Reusing it would let links left by an agent redirect the root writes below.
+if [ -e "$work" ] && [ ! -e /data/made-work-folder ]; then
+    say "FAIL  $work already exists. Move it away and start the app again."
+    exit 1
+fi
+touch /data/made-work-folder
+rm -rf "$work"
 mkdir -p /data/home "$base" "$work/.storage"
 chown t3:t3 /data/home "$base"
 python3 -B /opt/trial/report_server.py &
@@ -745,7 +790,7 @@ git commit -m "feat: add trial app"
 
 ### Task 3: Run it on the real Home Assistant
 
-**This changes the user's Home Assistant. Get their go-ahead first.** They do steps 1 to 5 unless they give access to do it for them. The build downloads about 450 MB and needs about 4 GB of free disk space (the image alone is 1.8 GB).
+**This changes the user's Home Assistant. Get their go-ahead first.** They do steps 1 to 5 unless they give access to do it for them. Tell them this too: the rules are not applied to the real `/config` during the trial, so an agent in the trial app can read any file there that is readable by everyone, usually including `secrets.yaml`. They should run only the command in step 4 and uninstall the app soon after. The build downloads about 450 MB and needs about 4 GB of free disk space (the image alone is 1.8 GB).
 
 - [ ] **Step 1: Make a backup.** Settings > System > Backups > Create backup.
 
@@ -755,11 +800,11 @@ git commit -m "feat: add trial app"
 
 - [ ] **Step 4: Link T3 Connect.** Open the sign-in link from the log within 10 minutes. When the log says `== Done`, check that the machine appears in a T3 client and opens. Then start a thread there and send `run: id -u`, if an agent is signed in. It should answer `1000`.
 
-- [ ] **Step 5: Check the sidebar page.** As an admin, "T3 Code Trial" in the sidebar shows the report. Copy the page's address, sign in as a non-admin user in a private window, and open that address. It must be refused.
+- [ ] **Step 5: Check the sidebar page.** On the app's page, turn on **Add to sidebar** (the wording varies by version). As an admin, "T3 Code Trial" in the sidebar then shows the report. Copy the page's address, sign in as a non-admin user in a private window, and open that address. It must be refused.
 
 - [ ] **Step 6: Collect the report.** Copy the text from the sidebar page.
 
-- [ ] **Step 7: Only if a "Codex sandbox" check failed,** run again with the custom profile: `trial/build.sh --apparmor`, copy the folder over again, choose "Check for updates", and update the app to 0.0.2. The report's AppArmor line should now name the app. Linking is asked again; it can be left to expire. Collect this report too.
+- [ ] **Step 7: Only if a "Codex sandbox" check failed,** run again with the custom profile: `trial/build.sh --apparmor`, copy the folder over again, choose "Check for updates", and update the app to 0.0.2. The report's AppArmor line should now name the app. Linking is asked again. The first run's link is probably still there, so let it expire; `FAIL  linking did not finish` does not matter in this run. Collect this report too.
 
 ### Task 4: Record the results and clean up
 
@@ -778,7 +823,7 @@ git commit -m "feat: add trial app"
 | Sandbox passes only with the profile | Option A, shipping `apparmor.txt` |
 | Sandbox fails both times | Option B: Codex switched off by default |
 | Second dry run takes over 5 seconds | Lengthen the 60-second interval in the spec to at least 20 times the pass time |
-| Many `private` or any `errors` in the dry run | Look at which files, and ask the user before going on |
+| Many `private` or any `errors` in the dry run | Look at `private_paths` and `error_paths` in the report (the first 20 of each), and ask the user before going on |
 | Non-admin was not refused | The page must check the user itself; add that to the spec |
 
 - [ ] **Step 3: Clean up, with the user.** In a T3 client, remove the trial machine from the account. Uninstall the app, then delete `local_apps/t3_code_trial` and `/config/t3-trial`. Nothing else in `/config` was changed.
