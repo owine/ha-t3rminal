@@ -52,8 +52,9 @@ Tested on 2026-12-29 with T3 Code v0.1.18, Codex 0.180.0 and
 From the Supervisor source (main branch): apps run with `seccomp=unconfined`, and
 ingress refuses non-admins when `panel_admin` is true.
 
-Not yet known, and settled by the trial below: whether Docker's default AppArmor
-profile on Home Assistant OS, which denies `mount`, stops Codex's sandbox.
+The trial on a real Home Assistant confirmed the rest; see
+`2026-12-29-trial-results.md`. The default AppArmor profile there stops Codex's
+sandbox, and the profile in `trial/apparmor.txt` fixes it.
 
 ## Container
 
@@ -152,14 +153,9 @@ Limits the docs must state:
 
 ## Codex sandbox
 
-The trial picks one of these.
-
-- **A (preferred):** ship an `apparmor.txt` that allows what `bwrap` needs. All four
-  permission modes work for Codex.
-- **B:** if A does not work on Home Assistant OS, Codex ships installed but switched
-  off in T3's settings. The docs say that it works only in Full access there, and how
-  to switch it on and set that mode. Success criterion 2 then applies to Codex in
-  Full access. File rules still apply.
+The app ships an `apparmor.txt` based on `trial/apparmor.txt`: Docker's default profile
+with `mount` and `pivot_root` allowed, which `bwrap` needs. All four permission modes
+then work for Codex.
 
 ## T3 configuration
 
@@ -171,9 +167,7 @@ The trial picks one of these.
   removing the project in T3 sticks.
   `/config` is set as a Git `safe.directory`.
 - `ha-mcp` is registered in `mcpServers` in T3's `settings.json`, by loopback URL,
-  before T3 starts. The app only touches its own entry, recognised by content;
-  the one exception is switching Codex off under option B. `init` does that
-  once, with its own marker, `/data/t3-app/codex-default-done`.
+  before T3 starts. The app only touches its own entry, recognised by content.
   If the file is not valid JSON, the app leaves it alone and logs a warning.
 - Agents are signed in from T3's own setup screens.
 
@@ -187,7 +181,8 @@ pairing code gives full control and other apps can reach the port.
 - **T3 Connect:** runs `t3 connect link --headless` and shows its sign-in link and
   code. When that succeeds, the page stops the T3 process and s6 starts it again,
   because T3 reads a new link only at start. The page can do this because both run as
-  `t3`. It warns first that running threads will pause and resume.
+  `t3`. It warns first that running threads will pause and resume. Connecting takes
+  about 25 seconds, so the page keeps checking for a minute before reporting a problem.
 - **Pair a device:** runs `t3 auth pairing create --base-url <address> --ttl 5m --json`
   and shows the link and code. Shown only when the port is enabled. The address is
   `external_url`, or else `http://<host LAN address>:<host port>`. Codes are never
