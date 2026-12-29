@@ -41,7 +41,11 @@ Tested on 2026-12-29 with T3 Code v0.1.18, Codex 0.180.0 and
 | T3 maps Supervised to Codex's read-only sandbox, Auto-accept edits and Auto to workspace-write | Codex needs a working sandbox in every mode but Full access |
 | With ACLs, Codex's sandbox works and `/config` is editable | ACLs are the access mechanism |
 | An ACL entry of `---` for the user blocks reads in Codex Full access, survives `mv`, and the user cannot change it | Secrets rules are enforced by the OS, for every agent |
-| A file replaced by rename loses its own ACL entry; `chmod 644` afterwards removes the user's write access | A watcher must reapply rules |
+| A file replaced by rename loses its own ACL entry; `chmod 644` afterwards removes the user's write access | Rules must be reapplied while running |
+| A rule pass that goes by name alone unlocks a protected file the agent renamed, and follows links to files outside `/config` | The pass never loosens a deny and never follows links |
+| A prototype with those rules stopped rename, link and ownership bypasses; a pass over 20,000 files took 0.2 s | Repeated full passes are affordable |
+| Codex refuses a `requirements.toml` that allows only `danger-full-access` | It cannot be used to limit Codex to Full access |
+| `/run/s6/container_environment/SUPERVISOR_TOKEN` is mode 644 in the base image | `init` must lock it down |
 
 From the Supervisor source (main branch): apps run with `seccomp=unconfined`, and
 ingress refuses non-admins when `panel_admin` is true.
@@ -65,70 +69,99 @@ profile on Home Assistant OS, which denies `mount`, stops Codex's sandbox.
 
 ### Processes
 
-Supervised by the base image's s6-overlay (`init: false`). Each is one service.
+Supervised by the base image's s6-overlay (`init: false`).
 
 | Service | User | Listens on | Job |
 |---|---|---|---|
+| `init` (runs once) | root | none | Prepares everything below, then exits |
 | `config-access` | root | none | Applies and maintains file rules |
 | `ha-mcp` | `hamcp` | `127.0.0.1:7682` | Home Assistant tools |
 | `t3` | `t3` (uid 1000) | `127.0.0.1:3773`, or all interfaces when the port is enabled | T3 server |
 | `page` | `t3` | `0.0.0.0:7680` | Sidebar page |
 
-`t3` starts only after `config-access` finishes its first full pass. If that pass
-fails, `t3` does not start: running without the rules would expose secrets.
+Order: `init`, then the first `config-access` pass, then `ha-mcp`, `t3` and `page`.
+If `init` or the first pass over `/config` fails, `t3` does not start, because
+running without the rules would expose secrets. A failed `apt_packages` install only
+warns.
 
-Only `ha-mcp` receives `SUPERVISOR_TOKEN`. The `t3` user must not be able to read
-it from the environment, `/proc` or `/run/s6`; a test checks this. This is why the
-`ha` CLI is left out: with the token, an agent could take the secrets out of a backup.
+`init` does the work that needs root or the Supervisor token:
+
+1. Reads the options, the host port given to 3773, and the host's LAN address from
+   Supervisor, and writes what each service needs to files in `/run/t3-app`.
+2. Moves the Supervisor token to a file only root can read and removes it from
+   `/run/s6/container_environment`. The `ha-mcp` service reads that file as root
+   before switching user. No other service receives the token.
+3. Creates `/data` folders with their owners. `/data/ha-mcp` and
+   `/data/ha_mcp_backups` belong to `hamcp` and are closed to `t3`.
+4. Installs `apt_packages`.
+5. Writes the `ha-mcp` entry in T3's `settings.json`.
+
+An agent must not be able to read the token from the environment, `/proc` or
+`/run`; a test checks this. This is also why the `ha` CLI is left out: with the
+token, an agent could take the secrets out of a backup.
 
 ## File access: `config-access`
 
-One script, two commands: `apply` (one full pass) and `watch`.
+A Python program (standard library only). It makes a full pass over `/config` at
+start and every 60 seconds, and at once when something changes directly inside
+`/config`, where Home Assistant's own rewritten files are. `/share` gets one pass at
+start.
 
-Rules, for the `t3` user, on `/config` and `/share`:
+Rules for the `t3` user, in order:
 
 1. **Protected paths** follow their option: `none` gives `---`, `read_only` gives
-   read, `full` gives read and write. They are `secrets.yaml` at any depth,
-   `.storage/`, and `*.db` with its `-wal` and `-shm` files at the top of `/config`.
-2. **Private files stay private.** A file or folder with no group or other
+   read, `full` gives read and write. They are `secrets.yaml` at any depth, and at
+   the top of `/config`, `.storage/` with its contents and `*.db`, `*.db-wal` and
+   `*.db-shm`. If `t3` owns one, ownership goes to root first, since an ACL entry
+   does not bind a file's owner.
+2. **A deny is never loosened under another name.** A file or folder that already has
+   a `---` entry but is not at a protected path is left alone, contents included.
+3. **Private files stay private.** A file or folder with no group or other
    permissions (such as a 600 SSH key) gets no entry. Adding one would widen its
    mode bits, and `ssh` rejects such keys.
-3. **Everything else** gets read and write, and folders get a default ACL so new
+4. **Everything else** gets read and write, and folders get a default ACL so new
    files inherit it.
 
-`apply` runs at start. `watch` uses inotify to reapply rules to created, moved and
-chmod-ed files, and changes a file only when its ACL differs, so it does not react
-to its own writes. A full pass also runs hourly in case an event was missed. There
-is a short gap after Home Assistant replaces `secrets.yaml` before the rule returns;
-the docs say so.
+How a pass must work, because it runs as root over files an agent controls:
 
-If the file system does not support ACLs, `apply` fails with a clear log message.
+- It opens each entry relative to its parent folder with `O_NOFOLLOW`, then reads and
+  sets the ACL through that open file. It never acts on a path string, so a link or a
+  swap between check and change cannot redirect it.
+- It handles only regular files and folders, and does not cross mount points. Network
+  storage under `/share` therefore keeps its own permissions.
+- It writes only when the ACL differs.
 
-The rules change metadata on the user's files, and that stays after uninstall. The
-docs explain this and give the command that removes it.
+A failure to set ACLs on `/config` is fatal at start. On `/share` it is a warning.
 
-The rules cover file access. They do not limit what an agent can do through
-`ha-mcp`, which acts as an administrator in Home Assistant.
+Limits the docs must state:
+
+- After Home Assistant replaces `secrets.yaml`, it can be readable for a moment, or
+  up to a minute in a subfolder.
+- The rules change metadata on the user's files, and that stays after uninstall. The
+  docs give the command that removes it.
+- They cover file access only, not what an agent can do through `ha-mcp`, which acts
+  as an administrator in Home Assistant.
 
 ## Codex sandbox
 
-The trial picks one of these. No other part of the design depends on which.
+The trial picks one of these.
 
 - **A (preferred):** ship an `apparmor.txt` that allows what `bwrap` needs. All four
   permission modes work for Codex.
-- **B:** if A does not work on Home Assistant OS, write `/etc/codex/requirements.toml`
-  allowing only `danger-full-access`. T3 then offers Codex only in Full access, and
-  the docs say so. File rules still apply.
+- **B:** if A does not work on Home Assistant OS, Codex ships installed but switched
+  off in T3's settings. The docs say that it works only in Full access there, and how
+  to switch it on and set that mode. Success criterion 2 then applies to Codex in
+  Full access. File rules still apply.
 
 ## T3 configuration
 
-- `/etc/t3code/policy.json`: self-updates off (`limits.updates.mode: "off"`), and
+- `/etc/t3code/policy.json`, checked with `t3 policy check` in the image build: self-updates off (`limits.updates.mode: "off"`), and
   `defaultRuntimeMode: "approval-required"`, not locked.
 - T3 home is `/data/t3`; `HOME` is `/data/home`.
 - `/config` is added as a project on first start only, so removing it in T3 sticks.
   `/config` is set as a Git `safe.directory`.
 - `ha-mcp` is registered in `mcpServers` in T3's `settings.json`, by loopback URL,
-  while T3 is stopped. The app only touches its own entry, recognised by content.
+  before T3 starts. The app only touches its own entry, recognised by content.
   If the file is not valid JSON, the app leaves it alone and logs a warning.
 - Agents are signed in from T3's own setup screens.
 
@@ -139,10 +172,15 @@ It accepts connections only from the ingress proxy (`172.30.32.2`), because a
 pairing code gives full control and other apps can reach the port.
 
 - **Status:** T3 running or not, T3 Connect state, and the T3, Claude and Codex versions.
-- **T3 Connect:** starts `t3 connect --headless` and shows its sign-in link and code.
-- **Pair a device:** runs `t3 pair` and shows the code and QR, valid for 5 minutes.
-  Shown only when the port is enabled. Codes are never logged.
-- **Open T3:** links to `external_url` when that is set.
+- **T3 Connect:** runs `t3 connect link --headless` and shows its sign-in link and
+  code. When that succeeds, the page stops the T3 process and s6 starts it again,
+  because T3 reads a new link only at start. The page can do this because both run as
+  `t3`. It warns first that running threads will pause and resume.
+- **Pair a device:** runs `t3 auth pairing create --base-url <address> --ttl 5m --json`
+  and shows the link and code. Shown only when the port is enabled. The address is
+  `external_url`, or else `http://<host LAN address>:<host port>`. Codes are never
+  logged. No QR code in the first version.
+- **Open T3:** links to the same address.
 
 State-changing requests are POST and must come from the page's own origin. Every
 command has a timeout, and a failure shows T3's message with a retry button.
@@ -151,7 +189,7 @@ command has a timeout, and a failure shows T3's message with a retry button.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `external_url` | empty | Address of T3 behind a reverse proxy, for the link and pairing |
+| `external_url` | empty | Address of T3 behind a reverse proxy, for the link and pairing. Empty uses the LAN address |
 | `secrets_yaml_access` | `none` | `none`, `read_only` or `full` |
 | `storage_access` | `none` | same |
 | `database_access` | `none` | same |
@@ -159,6 +197,16 @@ command has a timeout, and a failure shows T3's message with a retry button.
 | `apt_packages` | `[]` | Extra Debian packages installed at each start |
 
 Network: `3773/tcp`, off by default. When off, T3 listens on loopback only.
+
+Manifest values that matter for security:
+
+| Key | Value | Why |
+|---|---|---|
+| `map` | `homeassistant_config` at `/config`, and `share`, both writable | Nothing else is needed |
+| `hassio_api`, `hassio_role` | `true`, `manager` | `ha-mcp`'s app tools, as in the Claude app |
+| `homeassistant_api` | `true` | `ha-mcp` |
+| `docker_api`, `privileged`, `host_network` | not set | Not needed |
+| `homeassistant` | `ha-mcp`'s minimum version, checked in CI | As in the Claude app |
 
 Backups are `cold`: Supervisor stops the app while it copies, so T3's SQLite
 database is consistent. T3 resumes active threads after the restart. Caches and
@@ -192,8 +240,10 @@ Debian release changes.
 
 ## Testing
 
-- **Unit:** `config-access` rules (including private files, protected paths, atomic
-  replace and `chmod`), the settings merge, and the page's request checks.
+- **Unit:** `config-access` rules, the settings merge, and the page's request checks.
+  The rules tests run as root in a container and cover private files, atomic replace,
+  `chmod`, renaming a protected file or folder, links to files outside `/config`,
+  protected files owned by `t3`, and changing an option from `full` back to `none`.
 - **Container, both architectures, on every PR:** starts against the stub
   Supervisor; T3 answers; `t3 pair` works; `ha-mcp` is registered; T3 is not root;
   the `t3` user can edit `configuration.yaml`, cannot read protected paths and
@@ -204,8 +254,8 @@ Debian release changes.
 
 1. **Trial on the real Home Assistant.** A minimal image with `config-access`, T3
    and Codex. It answers: do ACLs work on the `/config` mount, does Codex's sandbox
-   start with and without `apparmor.txt`, does T3 Connect work, and is a non-admin
-   refused by ingress? If ACLs do not work there, stop and revisit the design.
+   start with and without `apparmor.txt`, does T3 Connect work after the restart, is a
+   non-admin refused by ingress, and how long does a pass over the real `/config` take? If ACLs do not work there, stop and revisit the design.
 2. Container, services and `config-access`.
 3. T3 configuration and `ha-mcp`.
 4. Sidebar page.
