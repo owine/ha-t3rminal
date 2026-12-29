@@ -1,0 +1,3 @@
+ignored:
+  - DL3003 # cd inside one RUN keeps the download steps together
+  - DL3008 # Debian removes old versions, so pins would break builds
