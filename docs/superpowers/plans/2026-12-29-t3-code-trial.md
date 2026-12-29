@@ -812,7 +812,7 @@ git commit -m "feat: add trial app"
 - Create: `docs/superpowers/specs/2026-12-29-trial-results.md`
 - Modify: `docs/superpowers/specs/2026-12-29-t3-code-app-design.md`
 
-- [ ] **Step 1: Write the results file.** Include both reports (leave out account details) and one line for each question: do ACLs work on `/config`, does Codex's sandbox start without and with the profile, how long does a pass over `/config` take, did T3 Connect work after the restart, was the non-admin refused.
+- [ ] **Step 1: Write the results file.** Include both reports (leave out account details, and the file names in `private_paths` and `error_paths`) and one line for each question: do ACLs work on `/config`, does Codex's sandbox start without and with the profile, how long does a pass over `/config` take, did T3 Connect work after the restart, was the non-admin refused.
 
 - [ ] **Step 2: Decide, using this table, and update the spec to match.**
 
