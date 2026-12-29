@@ -125,7 +125,8 @@ Rules for the `t3` user, in order:
    a `---` entry but is not at a protected path is left alone, contents included.
 3. **Private files stay private.** A file or folder with no group or other
    permissions (such as a 600 SSH key) gets no entry. Adding one would widen its
-   mode bits, and `ssh` rejects such keys.
+   mode bits, and `ssh` rejects such keys. The pass lists the YAML files it left alone
+   for this reason, and private folders, except in hidden folders.
 4. **Everything else** gets read and write, plus execute on folders and on files that
    are already executable. Folders get a default ACL so new files inherit it.
 
@@ -177,7 +178,10 @@ A small Node server with no npm dependencies. `ingress: true`, `panel_admin: tru
 It accepts connections only from the ingress proxy (`172.30.32.2`), because a
 pairing code gives full control and other apps can reach the port.
 
-- **Status:** T3 running or not, T3 Connect state, and the T3, Claude and Codex versions.
+- **Status:** T3 running or not, T3 Connect state (offline only after
+  repeated failed checks), and the T3, Claude and Codex versions.
+- **Files agents cannot open:** the root-only YAML files and folders the last pass left
+  alone, with the command that opens them to agents. The page never changes them.
 - **T3 Connect:** runs `t3 connect link --headless` and shows its sign-in link and
   code. When that succeeds, the page stops the T3 process and s6 starts it again,
   because T3 reads a new link only at start. The page can do this because both run as

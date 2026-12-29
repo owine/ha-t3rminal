@@ -13,8 +13,9 @@ configuration are left out.
 | Does T3 run as uid 1000? | Yes | Yes |
 | Does T3 Connect work after a restart? | Yes, reachable about 25 s after it | Not asked again |
 
-Still to confirm by the user: the machine opens in a T3 client, and a non-admin is
-refused by the sidebar page.
+The user saw the machine in a T3 client and the report through ingress as an admin.
+**Not tested here:** that a non-admin is refused. That rests on reading Supervisor's
+source. Agents were not signed in, so no thread was run.
 
 ## What this decides
 
@@ -28,6 +29,12 @@ refused by the sidebar page.
 
 - 127 files and folders were readable by root only. Those in hidden folders are keys,
   certificates and caches, and should stay closed. A few outside them are ordinary
-  YAML that an agent would need. The rules leave all of them alone.
+  YAML that an agent would need. The rules leave all of them alone. The user chose to
+  keep that rule, fixed the permissions on the ones they wanted, and wants the app to
+  list root-only YAML files outside hidden folders.
+- T3's own check twice reported the tunnel offline for a few seconds while its log
+  showed no dropped connection. The page should not alarm on a single failed check.
+- `t3 connect unlink` revoked the link but could not stop the running tunnel; T3 has to
+  restart for that.
 - `ha apps logs` still returns lines from before an update, so a script must not match
   on old output.
