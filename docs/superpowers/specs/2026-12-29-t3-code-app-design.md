@@ -44,6 +44,8 @@ Tested on 2026-12-29 with T3 Code v0.1.18, Codex 0.180.0 and
 | A file replaced by rename loses its own ACL entry; `chmod 644` afterwards removes the user's write access | Rules must be reapplied while running |
 | A rule pass that goes by name alone unlocks a protected file the agent renamed, and follows links to files outside `/config` | The pass never loosens a deny and never follows links |
 | A prototype with those rules stopped rename, link and ownership bypasses; a pass over 20,000 files took 0.2 s | Repeated full passes are affordable |
+| A user who can write to a folder can replace a file in it, whatever the file's ACL | No `read_only` option: it could not be enforced |
+| `t3 connect link` stops at an interactive prompt when `cloudflared` is missing | Ship `cloudflared` in the image |
 | Codex refuses a `requirements.toml` that allows only `danger-full-access` | It cannot be used to limit Codex to Full access |
 | `/run/s6/container_environment/SUPERVISOR_TOKEN` is mode 644 in the base image | `init` must lock it down |
 
@@ -60,7 +62,8 @@ profile on Home Assistant OS, which denies `mount`, stops Codex's sandbox.
 - Pinned by exact version: T3 (`SHA256SUMS`), Claude Code (`linux-x64` and
   `linux-arm64` manifest checksums), Codex (the `codex-package` archive, which
   carries its own `bwrap` and `rg`; verify against the digest GitHub reports for
-  the asset), uv, `gh`, and Node.js for the page and for agents' `npx` tools.
+  the asset), `cloudflared` for T3 Connect (at least the version T3 requires, on
+  `PATH`), uv, `gh`, and Node.js for the page and for agents' `npx` tools.
 - `ha-mcp` from a locked `pyproject.toml` and `uv.lock`. It needs Python 3.14 and
   trixie has 3.13, so uv installs a pinned Python at build time.
 - Debian packages are not version-pinned, because Debian removes old versions
@@ -94,7 +97,9 @@ warns.
 3. Creates `/data` folders with their owners. `/data/ha-mcp` and
    `/data/ha_mcp_backups` belong to `hamcp` and are closed to `t3`.
 4. Installs `apt_packages`.
-5. Writes the `ha-mcp` entry in T3's `settings.json`.
+5. As the `t3` user, writes the `ha-mcp` entry in T3's `settings.json`. Agents control
+   that folder, so root must not read or write in it. For the same reason, step 3
+   changes ownership only of the top-level folders it creates, never recursively.
 
 An agent must not be able to read the token from the environment, `/proc` or
 `/run`; a test checks this. This is also why the `ha` CLI is left out: with the
@@ -109,8 +114,8 @@ start.
 
 Rules for the `t3` user, in order:
 
-1. **Protected paths** follow their option: `none` gives `---`, `read_only` gives
-   read, `full` gives read and write. They are `secrets.yaml` at any depth, and at
+1. **Protected paths** follow their option: `none` gives `---` and `full` treats them
+   as rule 4 does. They are `secrets.yaml` at any depth, and at
    the top of `/config`, `.storage/` with its contents and `*.db`, `*.db-wal` and
    `*.db-shm`. If `t3` owns one, ownership goes to root first, since an ACL entry
    does not bind a file's owner.
@@ -119,8 +124,8 @@ Rules for the `t3` user, in order:
 3. **Private files stay private.** A file or folder with no group or other
    permissions (such as a 600 SSH key) gets no entry. Adding one would widen its
    mode bits, and `ssh` rejects such keys.
-4. **Everything else** gets read and write, and folders get a default ACL so new
-   files inherit it.
+4. **Everything else** gets read and write, plus execute on folders and on files that
+   are already executable. Folders get a default ACL so new files inherit it.
 
 How a pass must work, because it runs as root over files an agent controls:
 
@@ -137,6 +142,8 @@ Limits the docs must state:
 
 - After Home Assistant replaces `secrets.yaml`, it can be readable for a moment, or
   up to a minute in a subfolder.
+- `none` stops an agent reading a protected file. It does not stop it deleting,
+  renaming or replacing one, because it can write to `/config`.
 - The rules change metadata on the user's files, and that stays after uninstall. The
   docs give the command that removes it.
 - They cover file access only, not what an agent can do through `ha-mcp`, which acts
@@ -158,10 +165,13 @@ The trial picks one of these.
 - `/etc/t3code/policy.json`, checked with `t3 policy check` in the image build: self-updates off (`limits.updates.mode: "off"`), and
   `defaultRuntimeMode: "approval-required"`, not locked.
 - T3 home is `/data/t3`; `HOME` is `/data/home`.
-- `/config` is added as a project on first start only, so removing it in T3 sticks.
+- The `page` service adds `/config` as a project with `t3 project add`, once T3 first
+  answers, and records that in `/data/t3-app/first-run-done`. It happens once, so
+  removing the project in T3 sticks.
   `/config` is set as a Git `safe.directory`.
 - `ha-mcp` is registered in `mcpServers` in T3's `settings.json`, by loopback URL,
-  before T3 starts. The app only touches its own entry, recognised by content.
+  before T3 starts. The app only touches its own entry, recognised by content;
+  the one exception is switching Codex off under option B, done once on first start.
   If the file is not valid JSON, the app leaves it alone and logs a warning.
 - Agents are signed in from T3's own setup screens.
 
@@ -190,7 +200,7 @@ command has a timeout, and a failure shows T3's message with a retry button.
 | Option | Default | Meaning |
 |---|---|---|
 | `external_url` | empty | Address of T3 behind a reverse proxy, for the link and pairing. Empty uses the LAN address |
-| `secrets_yaml_access` | `none` | `none`, `read_only` or `full` |
+| `secrets_yaml_access` | `none` | `none` or `full` |
 | `storage_access` | `none` | same |
 | `database_access` | `none` | same |
 | `enable_ha_mcp` | `true` | Offer Home Assistant tools to agents |
@@ -233,6 +243,7 @@ is bumped only after the image exists.
   ignored. Never automerged, because it migrates its database. Minor and major
   bumps are `feat:`, as for the HetrixTools agent.
 - **Claude Code and Codex:** patch updates automerge.
+- **`cloudflared`:** `github-releases`, following the shared rules.
 
 A separate small PR to `renovate-config` adds `base-debian` to `home-assistant.json`:
 digest pin, a versioning rule for `trixie-YYYY.MM.PATCH`, and manual review when the
@@ -245,7 +256,8 @@ Debian release changes.
   `chmod`, renaming a protected file or folder, links to files outside `/config`,
   protected files owned by `t3`, and changing an option from `full` back to `none`.
 - **Container, both architectures, on every PR:** starts against the stub
-  Supervisor; T3 answers; `t3 pair` works; `ha-mcp` is registered; T3 is not root;
+  Supervisor; T3 answers; a pairing link has the
+  right address; `t3 connect link --headless` gets past the `cloudflared` check; `ha-mcp` is registered; T3 is not root;
   the `t3` user can edit `configuration.yaml`, cannot read protected paths and
   cannot read the Supervisor token; state survives a restart.
 - **Real Home Assistant:** the trial below, and the success criteria before 1.0.
