@@ -95,7 +95,8 @@ warns.
    `/run/s6/container_environment`. The `ha-mcp` service reads that file as root
    before switching user. No other service receives the token.
 3. Creates `/data` folders with their owners. `/data/ha-mcp` and
-   `/data/ha_mcp_backups` belong to `hamcp` and are closed to `t3`.
+   `/data/ha_mcp_backups` belong to `hamcp` and are closed to `t3`. `/data/t3-app`,
+   `/data/t3` and `/data/home` belong to `t3`.
 4. Installs `apt_packages`.
 5. As the `t3` user, writes the `ha-mcp` entry in T3's `settings.json`. Agents control
    that folder, so root must not read or write in it. For the same reason, step 3
@@ -171,7 +172,8 @@ The trial picks one of these.
   `/config` is set as a Git `safe.directory`.
 - `ha-mcp` is registered in `mcpServers` in T3's `settings.json`, by loopback URL,
   before T3 starts. The app only touches its own entry, recognised by content;
-  the one exception is switching Codex off under option B, done once on first start.
+  the one exception is switching Codex off under option B. `init` does that
+  once, with its own marker, `/data/t3-app/codex-default-done`.
   If the file is not valid JSON, the app leaves it alone and logs a warning.
 - Agents are signed in from T3's own setup screens.
 
@@ -259,13 +261,14 @@ Debian release changes.
   Supervisor; T3 answers; a pairing link has the
   right address; `t3 connect link --headless` gets past the `cloudflared` check; `ha-mcp` is registered; T3 is not root;
   the `t3` user can edit `configuration.yaml`, cannot read protected paths and
-  cannot read the Supervisor token; state survives a restart.
+  cannot read the Supervisor token; state survives a restart, and
+  `/config` stays removed as a project if the user removed it.
 - **Real Home Assistant:** the trial below, and the success criteria before 1.0.
 
 ## Order of work
 
-1. **Trial on the real Home Assistant.** A minimal image with `config-access`, T3
-   and Codex. It answers: do ACLs work on the `/config` mount, does Codex's sandbox
+1. **Trial on the real Home Assistant.** A minimal image with `config-access`, T3,
+   Codex and `cloudflared`. It answers: do ACLs work on the `/config` mount, does Codex's sandbox
    start with and without `apparmor.txt`, does T3 Connect work after the restart, is a
    non-admin refused by ingress, and how long does a pass over the real `/config` take? If ACLs do not work there, stop and revisit the design.
 2. Container, services and `config-access`.
