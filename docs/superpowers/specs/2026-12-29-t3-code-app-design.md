@@ -1,6 +1,18 @@
-# T3 Code for Home Assistant: design
+# T3rminal: design
 
-Date: 2026-12-29. Status: awaiting review.
+Date: 2026-12-29. Status: approved; trial passed.
+
+## Name
+
+T3 Tools' trademark policy says a published project may not take "T3 Code" as its name
+or use T3's logos, and must say prominently that it is unofficial. So:
+
+- Repository `owine/ha-t3rminal`; shown in Home Assistant as "T3rminal (unofficial)".
+- Slug `agent_dock`. It names the data folder and cannot change after release, so it
+  carries no T3 branding.
+- README, DOCS.md, the app description and the sidebar page say it is unofficial and not
+  affiliated with T3 Tools. "T3 Code" is used only to say what the app runs.
+- Its own icon and logo.
 
 ## Goal
 
@@ -54,7 +66,7 @@ ingress refuses non-admins when `panel_admin` is true.
 
 The trial on a real Home Assistant confirmed the rest; see
 `2026-12-29-trial-results.md`. The default AppArmor profile there stops Codex's
-sandbox, and the profile in `trial/apparmor.txt` fixes it.
+sandbox, and the app's own `apparmor.txt` fixes it.
 
 ## Container
 
@@ -154,7 +166,7 @@ Limits the docs must state:
 
 ## Codex sandbox
 
-The app ships an `apparmor.txt` based on `trial/apparmor.txt`: Docker's default profile
+The app ships the `apparmor.txt` that passed the trial: Docker's default profile
 with `mount` and `pivot_root` allowed, which `bwrap` needs. All four permission modes
 then work for Codex.
 
@@ -233,7 +245,7 @@ it has been.
 
 ## Repository, releases and Renovate
 
-`owine/t3-code-home-assistant`, app folder `t3-code/`. CI, release-drafter, publish
+`owine/ha-t3rminal`, app folder `t3rminal/`. CI, release-drafter, publish
 and zizmor workflows follow the Claude app, including its rule that `config.yaml`
 is bumped only after the image exists.
 

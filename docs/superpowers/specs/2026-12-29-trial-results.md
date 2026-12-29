@@ -2,7 +2,7 @@
 
 Run on 2026-12-29 on a Home Assistant Yellow (aarch64), Home Assistant 2026.12.4,
 Supervisor 2026.12.4, OS 18.5, AppArmor 3.1.7. File names from the user's
-configuration are left out.
+configuration are left out. The trial app is in this repository's history, at 4b905df.
 
 | Question | 0.0.1, default AppArmor profile | 0.0.2, `trial/apparmor.txt` |
 |---|---|---|

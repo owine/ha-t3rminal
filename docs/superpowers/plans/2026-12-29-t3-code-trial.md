@@ -2,6 +2,10 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **Done on 2026-12-29.** Kept as a record; results are in
+> `docs/superpowers/specs/2026-12-29-trial-results.md`. The project was renamed
+> afterwards: `t3-code/` is now `t3rminal/`, and `trial/` was removed.
+
 **Goal:** Find out on the real Home Assistant whether the design's file rules, Codex sandbox, T3 Connect flow and admin-only page work, before building the app.
 
 **Architecture:** `config_access.py` is the real app's file rules program, built here with tests. A throwaway local app wraps it with T3, Codex and cloudflared, runs a list of checks and shows a report. It writes only to its own `/data` and to `/config/t3-trial`; the rest of `/config` gets a dry run.
