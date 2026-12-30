@@ -28,8 +28,9 @@ This is the second of three plans. The third covers the full page (pairing, "Ope
 - **One line per architecture holds repository, tag, checksum and file name.** Renovate's `github-release-attachments` source then changes tag and checksum in one edit. The `release` script refuses two architectures with different versions, so a half-done update fails to build.
 - **Node, uv and `cloudflared` come from their makers' own images**, pinned by digest. Renovate does this without special rules, and one digest covers both architectures.
 - **Claude Code comes from its GitHub releases, not Anthropic's download server.** The program inside is the same, byte for byte (compared for 2.1.352, arm64). GitHub's releases have no "stable" channel, so updates wait 7 days instead of the usual 3.
-- **T3 never merges by itself**, because it migrates its database. Claude Code and Codex merge by themselves for patch updates only.
-- **The tests run natively on both architectures** and load `apparmor.txt` first. That tests the profile on every change, which Docker Desktop cannot do.
+- **T3 never merges by itself**, because it migrates its database. Claude Code and Codex merge by themselves for patch updates only, on branches of their own.
+- **Updates of the actions that build, sign or hold the release key wait for review.** No pull request runs them, so tests cannot vouch for them.
+- **The tests run natively on both architectures** and load `apparmor.txt` first. That tests the profile on every change, which Docker Desktop cannot do. Ubuntu limits user namespaces in a way that Home Assistant OS does not, so the workflow turns that off first.
 - **No vulnerability scan of the image**, unlike the Claude app. A trial scan reported 22 findings in bundled Node packages and 1 in a Python package that this repository cannot fix, so it would always be red. 27 more were in the base image's `tempio`, which nothing here runs, so it is deleted instead.
 - **The published image contains Claude Code, which is proprietary**, as the user's Claude app already does. The image carries the same kind of notice.
 - **`image:` is added to `config.yaml` only after the first release.** Until then Home Assistant builds the app itself, so no one can be offered an image that does not exist.
@@ -51,7 +52,7 @@ This is the second of three plans. The third covers the full page (pairing, "Ope
 | `renovate.json` | How updates are found and merged |
 | `home-assistant.json` in `owine/renovate-config` | Knows the Debian base image's versions |
 
-Tasks 2 to 5 are one pull request, on a branch: `git switch -c ci/releases-and-updates main`.
+Tasks 2 to 5 are one pull request, on a branch: `git switch -c ci/releases-and-updates docs/release-plan`, which has this plan.
 
 ---
 
@@ -89,7 +90,7 @@ Expected: `Config validated successfully`. Then run every `test/*.mjs` as its `C
 
 **Files:**
 - Create: `t3rminal/build/release` (mode 755)
-- Modify: `t3rminal/Dockerfile`, `tests/lint.sh`
+- Modify: `t3rminal/Dockerfile`
 
 - [ ] **Step 1: Write the download script**, `t3rminal/build/release`:
 
@@ -270,30 +271,7 @@ Expected: `release: a/b is v1 for amd64 and v2 for arm64`, `exit 1`.
  # this machine other than the container's.
 ````
 
-- [ ] **Step 4: Let the linter know the script.** `tests/lint.sh` as a whole:
-
-````bash
-#!/usr/bin/env bash
-# brew install hadolint shellcheck ruff yamllint
-# For the workflows, in a Git checkout: npx -y @kjanat/actionlint@1.17.1
-# Arguments choose linters (the functions below); default: all.
-# shellcheck disable=SC2329 # they are called by name
-set -uo pipefail
-cd "$(dirname "$0")/.." || exit 1
-dockerfile() { hadolint t3rminal/Dockerfile; }
-shell() {
-    shellcheck tests/*.sh t3rminal/build/release \
-        t3rminal/rootfs/usr/lib/t3-app/{init,first-pass,share-access,log-filter} \
-        t3rminal/rootfs/etc/s6-overlay/s6-rc.d/*/{run,finish}
-}
-python() { ruff check -q .; }
-yaml() { yamllint -c .yamllint.yml t3rminal repository.yaml .github; }
-
-[ $# -gt 0 ] || set -- dockerfile shell python yaml
-status=0
-for linter; do "$linter" || status=1; done
-exit $status
-````
+- [ ] **Step 4: Lint both:** `hadolint t3rminal/Dockerfile; shellcheck t3rminal/build/release`. Expected: nothing.
 
 ### Task 3: Licenses that travel with the image
 
@@ -376,7 +354,7 @@ git commit -m "build: fix every download by checksum, and add licenses"
 
 **Files:**
 - Create: `tests/test_config.py`, `t3rminal/CHANGELOG.md`, `.github/workflows/test.yml`, `.github/workflows/zizmor.yml`
-- Modify: `tests/run.sh`, `tests/container.sh`, `.yamllint.yml`, `t3rminal/config.yaml`
+- Modify: `tests/run.sh`, `tests/container.sh`, `tests/lint.sh`, `.yamllint.yml`, `t3rminal/config.yaml`
 
 - [ ] **Step 1: Write the test** `tests/test_config.py`. An update of `ha-mcp` can need a newer Home Assistant than `config.yaml` asks for, and would then merge by itself:
 
@@ -461,7 +439,7 @@ The first version that passed all tests on a real Home Assistant. It was never p
 
 Run `tests/run.sh` again. Expected: `PASS config`.
 
-- [ ] **Step 4: Let the container tests use the app's AppArmor profile**
+- [ ] **Step 4: Let the container tests use the app's AppArmor profile**, and take T3's version from the image. With a number written into the test, every update of T3 would fail:
 
 ````diff
 --- a/tests/container.sh
@@ -493,9 +471,41 @@ Run `tests/run.sh` again. Expected: `PASS config`.
          -e SUPERVISOR_TOKEN=stub-token -e HASSIO_TOKEN=stub-token \
          -e SUPERVISOR_SOCKET=/run/supervisor/api/supervisor.sock \
          --mount "type=volume,src=$p-sockets,dst=/run/supervisor/api,volume-subpath=$name" \
+@@ -113,7 +117,7 @@
+     check "the page opens from ingress" 200 "$(ingress -o /dev/null -w '%{http_code}' "$page/")"
+     check "and from nowhere else" 000 "$(root curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7680/)"
+     until_ok 20 sh -c "docker exec $p-supervisor curl -s $page/api/status | grep -q not-linked"
+-    check "it shows the status" "0.1.18 not-linked true" \
++    check "it shows the status" "$(as_t3 t3 --version | grep -oE '[0-9.]+$') not-linked true" \
+         "$(ingress "$page/api/status" | jq -r '[.versions.t3, .connect.state, .rules.ok] | join(" ")')"
+     ingress -o /dev/null -X POST -H 'X-T3rminal: 1' "$page/api/connect"
+     until_ok 20 sh -c "docker exec $p-supervisor curl -s $page/api/status | grep -q '\"waiting\"'"
 ````
 
-- [ ] **Step 5: Allow `on:` in workflows**
+- [ ] **Step 5: Lint what is new.** `tests/lint.sh` as a whole, then `.yamllint.yml`:
+
+````bash
+#!/usr/bin/env bash
+# brew install hadolint shellcheck ruff yamllint
+# The workflows have their own: see .github/workflows/test.yml.
+# Arguments choose linters (the functions below); default: all.
+# shellcheck disable=SC2329 # they are called by name
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 1
+dockerfile() { hadolint t3rminal/Dockerfile; }
+shell() {
+    shellcheck tests/*.sh t3rminal/build/release \
+        t3rminal/rootfs/usr/lib/t3-app/{init,first-pass,share-access,log-filter} \
+        t3rminal/rootfs/etc/s6-overlay/s6-rc.d/*/{run,finish}
+}
+python() { ruff check -q .; }
+yaml() { yamllint -c .yamllint.yml t3rminal repository.yaml .github; }
+
+[ $# -gt 0 ] || set -- dockerfile shell python yaml
+status=0
+for linter; do "$linter" || status=1; done
+exit $status
+````
 
 ````diff
 --- a/.yamllint.yml
@@ -545,6 +555,7 @@ jobs:
         with:
           version: '0.17.8'
           args: check
+      # Locally: npx -y @kjanat/actionlint@1.17.1
       - uses: kjanat/actionlint@220b76cfa568e00ed8b3c476898f849a722b88e2 # v1.17.1
       - name: ShellCheck and yamllint
         run: tests/lint.sh shell yaml
@@ -571,7 +582,10 @@ jobs:
       # Codex's sandbox does not start under Docker's own profile, so this also
       # tests the app's.
       - name: Load the app's AppArmor profile
-        run: sudo apparmor_parser -r t3rminal/apparmor.txt
+        run: |
+          sudo apparmor_parser -r t3rminal/apparmor.txt
+          # The sandbox needs user namespaces. Ubuntu limits them, Home Assistant OS does not.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Unit tests
         run: tests/run.sh
       - name: The app in containers
@@ -755,6 +769,11 @@ curl -fsSLo .github/workflows/publish.yml $sibling/.github/workflows/publish.yml
       "addLabels": ["needs-review"]
     },
     {
+      "description": "Patches on a branch of their own. On a shared one, a minor update could replace a patch whose pull request GitHub was already told to merge",
+      "matchPackageNames": ["anthropics/claude-code", "openai/codex"],
+      "separateMinorPatch": true
+    },
+    {
       "matchPackageNames": ["anthropics/claude-code"],
       "groupName": "Claude Code",
       "minimumReleaseAge": "7 days"
@@ -778,10 +797,17 @@ curl -fsSLo .github/workflows/publish.yml $sibling/.github/workflows/publish.yml
       "semanticCommitType": "feat"
     },
     {
-      "description": "These build, push and sign the image, so read their source before merging an update",
+      "description": "The :node preset lets .nvmrc or package.json do the waiting, and this repository has neither",
+      "matchManagers": ["dockerfile"],
+      "matchPackageNames": ["node"],
+      "minimumReleaseAge": "3 days",
+      "internalChecksFilter": "strict"
+    },
+    {
+      "description": "These build and sign the image, or get the key of the app that commits to main. No pull request runs them, so read their source before merging an update",
       "matchManagers": ["github-actions"],
-      "matchPackageNames": ["home-assistant/builder"],
-      "groupName": "home-assistant builder",
+      "matchPackageNames": ["home-assistant/builder", "actions/create-github-app-token"],
+      "groupName": "release actions",
       "automerge": false,
       "addLabels": ["needs-review"]
     }
@@ -820,11 +846,7 @@ git commit -m "ci: publish releases, and let Renovate update the programs"
 
 Title: `feat: publish ready-made images`. The title decides the first version: `feat` makes it 0.2.0.
 
-- [ ] **Step 8: Wait for the checks.** `Lint all`, `Test amd64`, `Test aarch64` and `zizmor` must pass. If only the Codex checks fail, the machine's own limit on user namespaces is the first suspect. Look at `sudo dmesg | grep -i apparmor` in a temporary step. If it names `userns_create`, add this before the tests, with a comment that Home Assistant OS has no such limit:
-
-```yaml
-      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-```
+- [ ] **Step 8: Wait for the checks.** `Lint all`, `Test amd64`, `Test aarch64` and `zizmor` must pass. If only the Codex checks fail, the profile is the first suspect: add `sudo dmesg | grep -i apparmor` as a last step with `if: failure()`, and look at what was denied.
 
 Do not merge yet: Task 6 comes first.
 
@@ -856,9 +878,7 @@ gh api $r/environments/release/deployment-branch-policies -f name='v*' -f type=t
   2. Add its two secrets to the environment `release` of `ha-t3rminal`: `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY`. GitHub never shows a saved secret again, so without a copy of the private key, create another one in the app's settings.
   3. Give the Renovate app access to `ha-t3rminal`, if it does not have access to all repositories.
 
-- [ ] **Step 4: ASK, then merge** the pull request of Tasks 2 to 5, by squash. Check that all four checks pass on `main`, and that a draft release `v0.2.0` appears.
-
-- [ ] **Step 5: Protect `main` and the release tags** as in the Claude app, now that the checks have run on `main`:
+- [ ] **Step 4: Protect `main` and the release tags** as in the Claude app. This comes before the merge, because Renovate starts with it, and without required checks GitHub could merge its pull requests untested:
 
 ```bash
 from=repos/owine/claude-terminal-home-assistant/rulesets to=repos/owine/ha-t3rminal/rulesets
@@ -871,6 +891,8 @@ gh api $from/25446926 | jq '{name, target, enforcement, conditions, bypass_actor
 ```
 
 Expected: `main protection`, `release tags`, both `active`.
+
+- [ ] **Step 5: ASK, then merge** the pull request of Tasks 2 to 5, by squash. Check that all four checks pass on `main`, and that a draft release `v0.2.0` appears.
 
 - [ ] **Step 6: Look at Renovate's first run.** It opens the issue "Dependency Dashboard" within a day. It must list T3 Code, Claude Code, Codex, `gh`, Node, uv, `cloudflared`, `base-debian`, `ha-mcp` and the actions, with no warning. Check in its first pull request for T3 or an agent that both architectures' lines changed.
 
