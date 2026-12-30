@@ -8,6 +8,9 @@ const CONNECT = {
     'offline': 'Offline',
 };
 
+const PATIENCE_MS = 10_000;
+let refreshing = false;
+
 const $ = (id) => document.getElementById(id);
 
 function show(id, text) {
@@ -38,18 +41,23 @@ function render({ versions, connect, link, rules }) {
 }
 
 async function refresh() {
+    if (refreshing) return; // or slow answers would pile up
+    refreshing = true;
     try {
-        const answer = await fetch('api/status');
+        const answer = await fetch('api/status', { signal: AbortSignal.timeout(PATIENCE_MS) });
         if (!answer.ok) throw new Error();
         render(await answer.json());
     } catch {
+        for (const id of ['t3', 'connect', 'rules']) $(id).textContent = 'Unknown';
         show('problem', 'This page cannot reach the app. Reload it, or check that the app is running.');
     }
+    refreshing = false;
 }
 
 $('link-button').addEventListener('click', async () => {
     $('link-button').disabled = true;
-    await fetch('api/connect', { method: 'POST', headers: { 'X-T3rminal': '1' } }).catch(() => {});
+    const signal = AbortSignal.timeout(PATIENCE_MS);
+    await fetch('api/connect', { method: 'POST', headers: { 'X-T3rminal': '1' }, signal }).catch(() => {});
     refresh();
 });
 
