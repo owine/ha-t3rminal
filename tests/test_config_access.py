@@ -598,7 +598,16 @@ class Rules(Tree):
             " cd $top; n=$(printf %0200d 0); for i in $(seq 37); do"
             " mkdir $n && cd -P $n || exit 1; done; mv $top/a ."
         )
-        self.assertEqual(self.main(), 0)
+        try:
+            self.assertEqual(self.main(), 0)
+            self.assert_t3_cannot("cat secrets.yaml")
+        finally:  # or it cannot be deleted either
+            self.assert_t3_can(
+                "top=$PWD; n=$(printf %0200d 0); for i in $(seq 37); do cd -P $n || exit 1; done;"
+                " mv a $top/"
+            )
+        self.apply()  # closes what it could not reach
+        self.assert_t3_cannot("cat a/12345678901/secrets.yaml")
 
     def test_second_pass_changes_nothing(self):
         self.assertGreater(self.apply()["changed"], 0)
