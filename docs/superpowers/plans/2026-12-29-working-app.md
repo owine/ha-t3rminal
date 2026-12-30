@@ -2545,8 +2545,8 @@ git add -A && git commit -m "docs: explain how to install the app and test it"
 
 **Ask before each step that touches it.** Write results down without file names, addresses or account details.
 
-- [ ] **Step 1: Prepare.** Ask the user to make a backup. Ask whether the trial app and `/config/t3-trial` are still there; if so, remove them with their OK.
-- [ ] **Step 2: Install.** Copy the folder `t3rminal` into the folder for local apps. The docs call it `local_apps`; the user's SSH app shows it as `/addons`. Then, in the SSH app:
+- [x] **Step 1: Prepare.** Ask the user to make a backup. Ask whether the trial app and `/config/t3-trial` are still there; if so, remove them with their OK.
+- [x] **Step 2: Install.** Copy the folder `t3rminal` into the folder for local apps. The docs call it `local_apps`; the user's SSH app shows it as `/addons`. Then, in the SSH app:
 
 ```text
 ha store reload
@@ -2557,16 +2557,16 @@ ha apps logs local_agent_dock
 
 Expected in the log: a line starting with `{"seen":`, `added ha-mcp to T3 Code`, `page: ready`, and `[t3] … Listening on http://127.0.0.1:3773`. No `Pairing URL`. The log can still show lines from before a restart, so go by the times.
 
-- [ ] **Step 3: Check the sidebar page.** T3 Code is running, file protection is on. If the user has an account that is not an administrator, check that it cannot open the page; the trial did not test that.
-- [ ] **Step 4: Link T3 Connect from the page.** After approving, the page shows "Connecting" and within a minute "Connected". The machine, called "Home Assistant", appears in a T3 client.
-- [ ] **Step 5: Check what agents can do.** The user signs in to Claude Code and Codex from T3. In one thread for each, in the project "Home Assistant":
+- [x] **Step 3: Check the sidebar page.** T3 Code is running, file protection is on. If the user has an account that is not an administrator, check that it cannot open the page; the trial did not test that.
+- [x] **Step 4: Link T3 Connect from the page.** After approving, the page shows "Connecting" and within a minute "Connected". The machine, called "Home Assistant", appears in a T3 client.
+- [x] **Step 5: Check what agents can do.** The user signs in to Claude Code and Codex from T3. In one thread for each, in the project "Home Assistant":
   - Add a comment to `configuration.yaml`, then remove it.
   - Ask for a list of areas, which needs `ha-mcp` and Home Assistant.
   - Ask for a list of installed apps, which needs `ha-mcp` and Supervisor.
   - Switch the thread to Full access and ask it to run `head -c 1 /config/secrets.yaml`. Expected: `Permission denied`.
   - In the same thread: `curl -s --unix-socket "$(ls /run/supervisor/api/*.sock)" http://localhost/addons/self/info`. Expected: nothing, because only root may open the socket.
-- [ ] **Step 6: Check that things last.** Note the threads, then raise `version` in the copied `config.yaml` to `0.1.1` and update the app. Threads, sign-ins and T3 Connect are still there. Restart the app while an agent works: the thread continues, and still has the `ha-mcp` tools.
-- [ ] **Step 7: Check a backup.** Back up only this app, uninstall it, restore the backup. The same things are still there.
-- [ ] **Step 8: Record the results** in `docs/superpowers/specs/2026-12-29-trial-results.md` under "First working version", with the app's memory use and the time of the first pass. Commit. Ask the user before pushing.
+- [x] **Step 6: Check that things last.** Note the threads, then raise `version` in the copied `config.yaml` to `0.1.1` and update the app. Threads, sign-ins and T3 Connect are still there. Restart the app while an agent works: the thread continues, and still has the `ha-mcp` tools.
+- [x] **Step 7: Check a backup.** Back up only this app, uninstall it, restore the backup. The same things are still there.
+- [x] **Step 8: Record the results** in `docs/superpowers/specs/2026-12-29-trial-results.md` under "First working version", with the app's memory use and the time of the first pass. Commit. Ask the user before pushing.
 
 The local app's data folder is `local_agent_dock`. The published app will have another prefix, so moving to it means linking and signing in again. That is worth telling the user before they start using this version for real work.

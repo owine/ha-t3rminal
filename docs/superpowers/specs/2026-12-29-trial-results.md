@@ -38,3 +38,40 @@ source. Agents were not signed in, so no thread was run.
   restart for that.
 - `ha apps logs` still returns lines from before an update, so a script must not match
   on old output.
+
+# First working version
+
+Run on 2026-12-30 on the same machine, as a local app: 0.1.0, 0.1.1 and 0.1.2, with
+T3 Code 0.1.18.
+
+| Question | Result |
+|---|---|
+| Does it install and start? | Yes. The build takes about 2 minutes, and T3 answers about 15 s after a start |
+| Time for the first pass over `/config`, 22,500 entries | 1.0 s, then 0.6 to 0.9 s, no errors |
+| Memory | 480 to 760 MB |
+| Are protected files closed when the options are `none`? | Yes, all of them, tried as the agents' user ID from outside the app |
+| Are private files closed when the options are `full`? | Yes, tried by Claude Code and Codex |
+| Is Supervisor's socket closed to agents? | Yes, tried by both. Claude Code had Full access; Codex perhaps not, and then its sandbox alone could explain the refusal |
+| Can agents edit the configuration, and list areas and apps? | Yes, both |
+| Do threads, sign-ins and T3 Connect survive an update? | Yes |
+| And a restart while both agents work? | Yes. The app stopped in 6 s. T3 resumed both threads, and neither agent repeated its command blindly |
+| And backup, uninstall and restore? | **Not with 0.1.1**: T3 could not start. Yes with 0.1.2, on the same restored data |
+
+**Not tested here:** that a non-admin is refused; the commands in the README that undo the
+app's permissions; agents being refused protected files from inside the app with the
+options on `none`, because the user had set them to `full`; `amd64`.
+
+## Found on the way
+
+- Supervisor restores an app's data by copying it as root. Every file changed owner, and T3
+  could not write to its folder. The app now gives the files back at each start, and
+  `tests/container.sh` has a `restored` scenario.
+- Key files at the top of `/config` can be readable by all. The app now closes them by default.
+- After a restart, clients could reach T3 again after 40 s to 2 minutes, though T3 itself
+  answers after 15 s. Once, T3 Connect reported an error in between, without a text.
+- `ps` fails in Codex's sandbox in the test container ("fatal library error, lookup self"),
+  and Codex reported a failed process check on the real machine too. `pgrep` works.
+- Claude Code warns that settings did not load when `.claude/settings.local.json` is private.
+  It still reads `settings.json` beside it.
+- When a socket is closed to it, `curl` says that it could not connect to port 80, not that
+  permission was denied.
