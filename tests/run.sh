@@ -19,6 +19,7 @@ suite() {
 
 # Side by side, because none depends on another.
 suite rules python3 -B /tests/test_config_access.py &
+suite register python3 -B /tests/test_register_ha_mcp.py &
 wait
 
 status=0
