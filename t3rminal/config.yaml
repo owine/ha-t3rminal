@@ -3,6 +3,7 @@ name: "T3rminal (unofficial)"
 description: "Run coding agents on your Home Assistant from T3 Code's apps. Not affiliated with T3 Tools."
 version: "0.2.0"
 slug: "agent_dock" # names the data folder, so it can never change
+image: "ghcr.io/owine/ha-t3rminal"
 init: false # the base image has its own
 arch:
   - aarch64
