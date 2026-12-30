@@ -13,7 +13,7 @@ suite() {
     shift
     docker run --rm -v /work --tmpfs /mnt/.storage \
         -v "$PWD/t3rminal/rootfs/usr/lib/t3-app:/usr/lib/t3-app:ro" -v "$PWD/tests:/tests:ro" \
-        -v "$PWD/t3rminal:/app:ro" \
+        -v "$PWD/t3rminal:/app:ro" -v "$PWD/.github/scripts:/scripts:ro" \
         --entrypoint /usr/bin/env t3rminal:test "$@" >"$logs/$name" 2>&1 || result=FAIL
     echo "$result" >"$logs/$name.result"
 }
@@ -22,6 +22,7 @@ suite() {
 suite rules python3 -B /tests/test_config_access.py &
 suite register python3 -B /tests/test_register_ha_mcp.py &
 suite logs python3 -B /tests/test_log_filter.py &
+suite updates python3 -B /tests/test_debian_updates.py &
 suite config python3 -B /tests/test_config.py &
 suite page node --test --test-force-exit --test-timeout=20000 --test-reporter=spec /tests/page.test.mjs &
 wait
