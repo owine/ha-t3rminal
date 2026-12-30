@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "organization": "T3rminal (unofficial Home Assistant app)",
+  "supportUrl": "https://github.com/owine/ha-t3rminal",
+  "settings": {
+    "defaultRuntimeMode": { "value": "approval-required", "locked": false }
+  },
+  "limits": {
+    "updates": { "mode": "off" }
+  }
+}

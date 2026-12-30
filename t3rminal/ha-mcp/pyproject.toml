@@ -1,0 +1,7 @@
+[project]
+name = "t3rminal-ha-mcp"
+version = "0.1.0"
+requires-python = "==3.14.*"
+dependencies = [
+    "ha-mcp==10.0.0",
+]
