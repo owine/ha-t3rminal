@@ -47,14 +47,15 @@ class Tree(unittest.TestCase):
         return run.counts
 
     def t3(self, script):
-        """Run a shell script as t3 in the tree; returns (succeeded, stdout)."""
+        """Run a shell script as t3 in the tree; returns (succeeded, stdout, stderr)."""
         done = subprocess.run(
             ["sh", "-c", script], cwd=self.root, capture_output=True, text=True, **T3
         )
-        return done.returncode == 0, done.stdout
+        return done.returncode == 0, done.stdout, done.stderr
 
     def assert_t3_can(self, script):
-        self.assertTrue(self.t3(script)[0], script)
+        done, _, errors = self.t3(script)
+        self.assertTrue(done, f"{script}\n{errors[-500:]}")
 
     def assert_t3_cannot(self, script):
         self.assertFalse(self.t3(script)[0], script)
@@ -578,7 +579,7 @@ class Rules(Tree):
     def test_a_protected_file_in_a_very_deep_folder_does_not_stop_the_app(self):
         self.apply()
         self.assert_t3_can(
-            "n=$(printf %0200d 0); for i in $(seq 201); do"
+            "n=$(printf %030d 0); for i in $(seq 201); do"  # longer than PATH_MAX
             " mkdir $n && cd -P $n && echo a > secrets.yaml || exit 1; done"
         )
         run = config_access.Pass()
@@ -586,6 +587,18 @@ class Rules(Tree):
         self.assertEqual((run.counts["errors"], run.counts["exposed"]), (1, 0))
         self.assertIn("too many folders", run.error_paths[0])
         self.assertEqual(run.counts["protected"], 6 + 200)
+
+    def test_a_protected_file_with_a_path_too_long_for_apparmor_does_not_stop_the_app(self):
+        # AppArmor lets nobody open a path of more than 8 KiB, but folders can be moved
+        # into each other. One of the files is just past the limit, its folder is not.
+        self.apply()
+        self.assert_t3_can(
+            "top=$PWD; mkdir a && cd a; for i in $(seq 100); do"
+            " mkdir 12345678901 && cd -P 12345678901 && echo a > secrets.yaml || exit 1; done;"
+            " cd $top; n=$(printf %0200d 0); for i in $(seq 37); do"
+            " mkdir $n && cd -P $n || exit 1; done; mv $top/a ."
+        )
+        self.assertEqual(self.main(), 0)
 
     def test_second_pass_changes_nothing(self):
         self.assertGreater(self.apply()["changed"], 0)

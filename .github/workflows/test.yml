@@ -64,6 +64,7 @@ jobs:
       - name: Unit tests
         run: tests/run.sh
       - name: The app in containers
+        if: ${{ !cancelled() }}
         run: tests/container.sh
         env:
           APPARMOR_PROFILE: agent_dock
