@@ -1,0 +1,19 @@
+#!/bin/bash
+# release FILE AMD64 ARM64: download FILE from a GitHub release and check it.
+# AMD64 and ARM64 are "owner/repo tag sha256 name", where {} in the name stands
+# for the version. Renovate changes tag and sha256 together (see renovate.json).
+set -euo pipefail
+read -r repo tag sha name <<<"$2"
+read -r _ other_tag other_sha other_name <<<"$3"
+# A half-done update must not give the two architectures different versions.
+if [ "$tag" != "$other_tag" ]; then
+    echo "release: $repo is $tag for amd64 and $other_tag for arm64" >&2
+    exit 1
+fi
+case "$(uname -m)" in
+    x86_64) ;;
+    aarch64) sha=$other_sha name=$other_name ;;
+    *) exit 1 ;;
+esac
+curl -fsSLo "$1" "https://github.com/$repo/releases/download/$tag/${name//\{\}/${tag##*v}}"
+echo "$sha  $1" | sha256sum -c -

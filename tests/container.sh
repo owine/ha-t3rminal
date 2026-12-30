@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 # Start the app as Supervisor would, against tests/stub_supervisor.py, and check
 # it from the outside and as the t3 user. Needs the network: apt and T3 Connect.
-# Docker Desktop has no AppArmor, so this says nothing about apparmor.txt.
+# Docker Desktop has no AppArmor, so there this says nothing about apparmor.txt.
 # Arguments choose scenarios (the functions below `start`); default: all.
-# shellcheck disable=SC2329 # the scenarios are called by name
+# The scenarios are called by name, and code in single quotes is for a container.
+# shellcheck disable=SC2329,SC2016
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 docker build -q -t t3rminal:test t3rminal >/dev/null || exit 1
+
+security=(--security-opt seccomp=unconfined)
+# On a machine with AppArmor, load t3rminal/apparmor.txt and name it here.
+if [ -n "${APPARMOR_PROFILE:-}" ]; then security+=(--security-opt "apparmor=$APPARMOR_PROFILE"); fi
 
 p=t3rminal-test
 logs=$(mktemp -d)
@@ -51,7 +56,7 @@ start() {
         cd /config; mkdir .storage packages
         echo "a: 1" >configuration.yaml; echo db >home-assistant_v2.db
         echo "pw: x" | tee secrets.yaml >packages/secrets.yaml; echo token >.storage/auth'
-    docker run -d --name "$p-$name" --network "$p" --security-opt seccomp=unconfined \
+    docker run -d --name "$p-$name" --network "$p" "${security[@]}" \
         -e SUPERVISOR_TOKEN=stub-token -e HASSIO_TOKEN=stub-token \
         -e SUPERVISOR_SOCKET=/run/supervisor/api/supervisor.sock \
         --mount "type=volume,src=$p-sockets,dst=/run/supervisor/api,volume-subpath=$name" \
@@ -69,7 +74,7 @@ default() {
         "$(ingress "http://$p-$name:3773/" >/dev/null 2>&1 || echo closed)"
 
     # The token and codes
-    # shellcheck disable=SC2016 # [t] keeps the search from finding itself
+    # [t] keeps the search from finding itself.
     local search='grep -rsl "stub-[t]oken" /run /etc /tmp /var /data /config
         cat /proc/*/environ /proc/*/cmdline 2>/dev/null | tr "\0" "\n" | grep "stub-[t]oken"'
     check "t3 cannot find the Supervisor token" "" "$(as_t3 bash -c "$search")"
@@ -113,7 +118,7 @@ default() {
     check "the page opens from ingress" 200 "$(ingress -o /dev/null -w '%{http_code}' "$page/")"
     check "and from nowhere else" 000 "$(root curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7680/)"
     until_ok 20 sh -c "docker exec $p-supervisor curl -s $page/api/status | grep -q not-linked"
-    check "it shows the status" "0.1.18 not-linked true" \
+    check "it shows the status" "$(as_t3 t3 --version | grep -oE '[0-9.]+$') not-linked true" \
         "$(ingress "$page/api/status" | jq -r '[.versions.t3, .connect.state, .rules.ok] | join(" ")')"
     ingress -o /dev/null -X POST -H 'X-T3rminal: 1' "$page/api/connect"
     until_ok 20 sh -c "docker exec $p-supervisor curl -s $page/api/status | grep -q '\"waiting\"'"

@@ -1,0 +1,70 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # The same checks as tests/lint.sh, plus the workflows.
+  lint:
+    name: Lint all
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: t3rminal/Dockerfile
+          config: .hadolint.yaml
+      - uses: astral-sh/ruff-action@278981a28ce3188b1e39527901f38254bf3aac89 # v4.1.0
+        with:
+          version: '0.17.8'
+          args: check
+      # Locally: npx -y @kjanat/actionlint@1.17.1
+      - uses: kjanat/actionlint@220b76cfa568e00ed8b3c476898f849a722b88e2 # v1.17.1
+      - name: ShellCheck and yamllint
+        run: tests/lint.sh shell yaml
+
+  test:
+    # Each architecture on its own machine: the image runs what it downloads.
+    name: Test ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-26.04
+          - arch: aarch64
+            runner: ubuntu-26.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: docker build -t t3rminal:test t3rminal
+      # Codex's sandbox does not start under Docker's own profile, so this also
+      # tests the app's.
+      - name: Load the app's AppArmor profile
+        run: |
+          sudo apparmor_parser -r t3rminal/apparmor.txt
+          # The sandbox needs user namespaces. Ubuntu limits them, Home Assistant OS does not.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Unit tests
+        run: tests/run.sh
+      - name: The app in containers
+        if: ${{ !cancelled() }}
+        run: tests/container.sh
+        env:
+          APPARMOR_PROFILE: agent_dock

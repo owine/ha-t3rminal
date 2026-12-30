@@ -1,7 +1,8 @@
 # T3rminal: design
 
 Date: 2026-12-29. Status: approved; trial passed. The first working version has all of this
-except what is marked "third plan".
+except what is marked "third plan". Tests on GitHub, published images and Renovate came with
+the second plan.
 
 ## Name
 
@@ -77,16 +78,18 @@ sandbox, and the app's own `apparmor.txt` fixes it.
 
 - Base: `ghcr.io/home-assistant/base-debian`, versioned tag plus digest
   (`trixie-2026.12.0@sha256:...`). amd64 and aarch64.
-- Pinned by exact version: T3 (`SHA256SUMS`), Claude Code (`linux-x64` and
-  `linux-arm64` manifest checksums), Codex (the `codex-package` archive, which
-  carries its own `bwrap` and `rg`; verify against the digest GitHub reports for
-  the asset), `cloudflared` for T3 Connect (at least the version T3 requires, on
-  `PATH`), uv, `gh`, and Node.js for the page and for agents' `npx` tools.
+- Every download is fixed in the Dockerfile. T3, Claude Code, Codex (the `codex-package`
+  archive, which carries its own `bwrap` and `rg`) and `gh` come from GitHub releases, each
+  with its tag and a checksum per architecture. Node.js (for the page and for agents' `npx`
+  tools), `cloudflared` (which T3 Connect needs on `PATH`) and uv come from their makers'
+  images, by digest.
 - `ha-mcp` from a locked `pyproject.toml` and `uv.lock`. It needs Python 3.14 and
   trixie has 3.13, so uv installs a pinned Python at build time.
 - Debian packages are not version-pinned, because Debian removes old versions
   from its repositories. A build argument unique to each release forces a fresh
   install, like `APK_REFRESH` in the Claude app.
+- `/usr/share/licenses/t3rminal` holds the licenses and notices of what the image contains.
+  Claude Code is proprietary, and the notices say so.
 
 ### Processes
 
@@ -296,21 +299,21 @@ is bumped only after the image exists.
 `renovate.json` extends `owine/renovate-config` with `:automerge`, `:python`,
 `:docker`, `:node` and `:home-assistant`, in that order. Added in this repo:
 
-- **T3:** `github-releases`, matching only `vX.Y.Z` so nightly and Android tags are
-  ignored. Never automerged, because it migrates its database. Minor and major
-  bumps are `feat:`, as for the HetrixTools agent.
-- **Claude Code and Codex:** patch updates automerge.
-- **`cloudflared`:** `github-releases`, following the shared rules.
+- **Programs from GitHub releases:** the `github-release-attachments` source changes tag and
+  checksum together. The build fails if the architectures have different versions.
+- **T3:** only `vX.Y.Z`, so nightly and mobile tags are ignored. Never automerged, because it
+  migrates its database. Minor and major bumps are `feat:`, as for the HetrixTools agent.
+- **Claude Code and Codex:** patch updates automerge, on branches of their own. Claude Code's
+  wait 7 days, because its GitHub releases have no stable channel.
+- **Node:** waits 3 days. The `:node` preset would not wait here.
+- **Actions that build, sign or get the release app's key:** never automerged, because no pull
+  request runs them.
 
-**Checksums, second plan:** T3, Claude Code, Node, `gh` and uv are checked against
-checksums downloaded from the same place as the file, so a replaced release would
-pass. Write their checksums for both architectures into the Dockerfile, as Codex and
-`cloudflared` already do. Every update has to change version and checksums together,
-so set this up with Renovate, before any of them automerges.
+`home-assistant.json` in `renovate-config` knows `base-debian`: digest pin and versions by date.
+Renovate never proposes another Debian release; that is a change by hand.
 
-A separate small PR to `renovate-config` adds `base-debian` to `home-assistant.json`:
-digest pin, a versioning rule for `trixie-YYYY.MM.PATCH`, and manual review when the
-Debian release changes.
+Releases are published by a person. The image is not scanned for vulnerabilities as the Claude
+app's is: what a scan finds is inside bundled programs, which only their makers can fix.
 
 ## Testing
 
@@ -323,7 +326,8 @@ Debian release changes.
   right address; `t3 connect link --headless` gets past the `cloudflared` check; `ha-mcp` is registered; T3 is not root;
   the `t3` user can edit `configuration.yaml`, cannot read protected paths and
   cannot read the Supervisor token; state survives a restart, and
-  `/config` stays removed as a project if the user removed it.
+  `/config` stays removed as a project if the user removed it. GitHub's machines have
+  AppArmor, so there the tests use `apparmor.txt`.
 - **Real Home Assistant:** the trial below, and the success criteria before 1.0.
 
 ## Order of work

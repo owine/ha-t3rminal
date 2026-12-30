@@ -225,7 +225,11 @@ class Pass:
             except OSError as err:
                 self.counts["errors"] += 1
                 keys = protected_keys(name, self.config and depth == 0)
-                if keys - self.full and not inherited - self.full:
+                # AppArmor refuses paths of over 8 KiB. Only moving folders into each other
+                # makes one, and what was closed before stays closed. So it is no reason to
+                # stop the app, or an agent could.
+                too_long = err.errno == errno.ENAMETOOLONG
+                if keys - self.full and not inherited - self.full and not too_long:
                     self.counts["exposed"] += 1
                     self.note(self.exposed_paths, fd, name)
                 self.note(self.error_paths, fd, f"{name}: {err.strerror}")

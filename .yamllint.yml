@@ -2,5 +2,7 @@ extends: default
 rules:
   line-length: disable
   document-start: disable
+  truthy:
+    check-keys: false # `on:` in workflows
   comments:
     min-spaces-from-content: 1
