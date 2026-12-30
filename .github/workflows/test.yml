@@ -57,6 +57,7 @@ jobs:
       # Codex's sandbox does not start under Docker's own profile, so this also
       # tests the app's.
       - name: Load the app's AppArmor profile
+        id: profile
         run: |
           sudo apparmor_parser -r t3rminal/apparmor.txt
           # The sandbox needs user namespaces. Ubuntu limits them, Home Assistant OS does not.
@@ -64,7 +65,7 @@ jobs:
       - name: Unit tests
         run: tests/run.sh
       - name: The app in containers
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.profile.outcome == 'success' }} # though a unit test failed
         run: tests/container.sh
         env:
           APPARMOR_PROFILE: agent_dock
