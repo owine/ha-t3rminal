@@ -76,6 +76,8 @@ default() {
     check "nor use Supervisor's socket" denied "$(as_t3 curl -s --unix-socket \
         /run/supervisor/api/supervisor.sock http://supervisor/addons/self/info || echo denied)"
     check "though root can" /run/t3-app/supervisor-token "$(root bash -c "$search" | head -n 1)"
+    check "T3's errors go through the log filter too" yes "$(root bash -c '
+        [ "$(readlink /proc/$1/fd/1)" = "$(readlink /proc/$1/fd/2)" ] && echo yes' - "$(t3_pid)")"
     check "no pairing code in the log" "" "$(docker logs "$p-$name" 2>&1 | grep -E '^Token|Pairing URL|token=|█')"
 
     # Files

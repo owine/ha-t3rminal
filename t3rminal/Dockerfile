@@ -116,11 +116,7 @@ RUN ln -s /opt/t3/t3 /opt/codex/bin/codex /opt/node/bin/{node,npm,npx} /usr/loca
     # for the work of agents, and a copied /config can belong to 1000.
     groupadd --gid 61000 t3; groupadd --gid 61001 hamcp; \
     useradd --uid 61000 --gid t3 --no-create-home --home-dir /data/home --shell /bin/bash t3; \
-    useradd --uid 61001 --gid hamcp --no-create-home --home-dir /data/ha-mcp --shell /usr/sbin/nologin hamcp; \
-    # Agents must not be able to change what the image holds. Everything in it
-    # is root's or Debian's, not of the user who made some archive.
-    test -z "$(find / -xdev \( -uid +999 ! -uid 65534 -o -gid +999 ! -gid 65534 \
-        -o -type f -perm -0002 -o -type d -perm -0002 ! -perm -1000 \) -print -quit)"
+    useradd --uid 61001 --gid hamcp --no-create-home --home-dir /data/ha-mcp --shell /usr/sbin/nologin hamcp
 
 COPY rootfs/ /
 # So Git works in /config and below, which belong to root, and T3 has a name for
@@ -128,4 +124,8 @@ COPY rootfs/ /
 RUN git config --system --add safe.directory /config; \
     git config --system --add safe.directory '/config/*'; \
     echo 'PRETTY_HOSTNAME="Home Assistant"' >/etc/machine-info; \
-    t3 policy check /etc/t3code/policy.json; rm -rf /root/.cache
+    t3 policy check /etc/t3code/policy.json; rm -rf /root/.cache; \
+    # Last, so that it covers everything. Agents must not be able to change what the
+    # image holds: all of it is root's or Debian's, not of the user who made some archive.
+    test -z "$(find / -xdev \( -uid +999 ! -uid 65534 -o -gid +999 ! -gid 65534 \
+        -o -type f -perm -0002 -o -type d -perm -0002 ! -perm -1000 \) -print -quit)"

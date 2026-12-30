@@ -32,7 +32,9 @@ Home Assistant are in `docs/`.
   `refs/t3`. They leave out what `.gitignore` lists, so list `secrets.yaml`, `.storage` and
   other private files there.
 - With "Home Assistant tools" on, which is the default, agents control Home Assistant as an
-  administrator.
+  administrator. These tools ([ha-mcp](https://github.com/homeassistant-ai/ha-mcp)) trust
+  whoever uses them, so while they are on, the file options are no firm barrier. Turn them
+  off if you do not trust what your agents work on.
 - Backups of the app contain its sign-ins to T3 Connect, Claude Code and Codex. Encrypt those
   you store elsewhere.
 - The app changes permissions on your files, and they stay after you uninstall it. To undo

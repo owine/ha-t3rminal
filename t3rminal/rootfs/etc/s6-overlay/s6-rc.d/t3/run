@@ -15,4 +15,4 @@ export DISABLE_AUTOUPDATER=1 # Claude Code comes with the image
 cd /config || exit 1
 touch /run/t3-app/t3-started
 exec s6-setuidgid t3 t3 serve --host "$(</run/t3-app/t3-host)" --port 3773 \
-    > >(exec /usr/lib/t3-app/log-filter t3)
+    > >(exec /usr/lib/t3-app/log-filter t3) 2>&1
