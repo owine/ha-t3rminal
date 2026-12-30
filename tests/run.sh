@@ -21,6 +21,7 @@ suite() {
 suite rules python3 -B /tests/test_config_access.py &
 suite register python3 -B /tests/test_register_ha_mcp.py &
 suite logs python3 -B /tests/test_log_filter.py &
+suite page node --test --test-force-exit --test-timeout=20000 --test-reporter=spec /tests/page.test.mjs &
 wait
 
 status=0

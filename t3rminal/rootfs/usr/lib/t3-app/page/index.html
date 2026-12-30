@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T3rminal (unofficial)</title>
+<link rel="stylesheet" href="page.css">
+</head>
+<body>
+<main>
+  <h1>T3rminal <small>(unofficial)</small></h1>
+  <p>Runs a T3 Code server on your Home Assistant. Use it from T3 Code's desktop, phone or web app.</p>
+
+  <section aria-labelledby="status">
+    <h2 id="status">Status</h2>
+    <dl>
+      <dt>T3 Code</dt><dd id="t3">Checking…</dd>
+      <dt>T3 Connect</dt><dd id="connect">Checking…</dd>
+      <dt>File protection</dt><dd id="rules">Checking…</dd>
+      <dt>Claude Code</dt><dd id="claude">Checking…</dd>
+      <dt>Codex</dt><dd id="codex">Checking…</dd>
+    </dl>
+    <p id="problem" role="alert" hidden></p>
+  </section>
+
+  <section id="link" aria-labelledby="link-title" hidden>
+    <h2 id="link-title">Connect with T3 Connect</h2>
+    <p id="link-intro">Sign in with your T3 account to reach this Home Assistant from your other devices.
+      T3 Code then restarts, so running threads pause and continue.</p>
+    <div id="sign-in" hidden>
+      <p>1. <a id="sign-in-url" target="_blank" rel="noopener noreferrer">Open the sign-in page</a></p>
+      <p>2. Check that it shows this code: <strong id="sign-in-code"></strong></p>
+      <p>This page continues by itself once you approve.</p>
+    </div>
+    <p id="link-error" role="alert" hidden></p>
+    <button id="link-button" type="button">Connect</button>
+  </section>
+
+  <footer>Not affiliated with, endorsed by or maintained by T3 Tools, Inc. T3 Code and T3 Connect are
+    their trademarks.</footer>
+</main>
+<script src="page.js"></script>
+</body>
+</html>
