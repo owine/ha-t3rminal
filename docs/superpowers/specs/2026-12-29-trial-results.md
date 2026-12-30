@@ -90,7 +90,8 @@ Run on 2026-12-30 on the same machine, with 0.2.0 from this repository in place 
 
 The tests on GitHub's machines now cover amd64 and `apparmor.txt`, Codex's sandbox included.
 
-**Not tested yet:** an update that Home Assistant offers by itself. That needs the next release.
+0.2.1 then arrived as an update in Home Assistant, with its changelog. The app was away for
+under two minutes. Options, threads, sign-ins and T3 Connect were kept.
 
 ## Found on the way
 
