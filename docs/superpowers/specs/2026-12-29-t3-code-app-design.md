@@ -294,6 +294,12 @@ is bumped only after the image exists.
 - **Claude Code and Codex:** patch updates automerge.
 - **`cloudflared`:** `github-releases`, following the shared rules.
 
+**Checksums, second plan:** T3, Claude Code, Node, `gh` and uv are checked against
+checksums downloaded from the same place as the file, so a replaced release would
+pass. Write their checksums for both architectures into the Dockerfile, as Codex and
+`cloudflared` already do. Every update has to change version and checksums together,
+so set this up with Renovate, before any of them automerges.
+
 A separate small PR to `renovate-config` adds `base-debian` to `home-assistant.json`:
 digest pin, a versioning rule for `trixie-YYYY.MM.PATCH`, and manual review when the
 Debian release changes.
