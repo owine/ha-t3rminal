@@ -1,0 +1,5 @@
+#!/bin/bash
+# Once is enough. This is no oneshot, because the app cannot stop, and T3 not save
+# its threads, before those have ended.
+/command/s6-svc -O .
+exec /usr/lib/t3-app/share-access

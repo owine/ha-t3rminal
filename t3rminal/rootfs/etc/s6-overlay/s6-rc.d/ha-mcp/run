@@ -1,0 +1,23 @@
+#!/command/with-contenv bash
+# shellcheck shell=bash
+if [ "$(</run/t3-app/ha-mcp)" != on ]; then exec sleep infinity; fi
+
+# Exported, not passed as arguments: every user can read a command line.
+# ha-mcp takes a SUPERVISOR_TOKEN as the sign that it runs in an app.
+SUPERVISOR_TOKEN=$(</run/t3-app/supervisor-token)
+export SUPERVISOR_TOKEN HOMEASSISTANT_TOKEN=$SUPERVISOR_TOKEN
+# Supervisor's socket is for root only, and ha-mcp prefers it to the token.
+unset SUPERVISOR_SOCKET
+export HOMEASSISTANT_URL=http://supervisor/core
+# Loopback only: whoever reaches this port controls Home Assistant.
+export MCP_HOST=127.0.0.1 MCP_PORT=7682 MCP_SECRET_PATH=/mcp MCP_HEALTHZ=true
+export HOME=/data/ha-mcp HA_MCP_CONFIG_DIR=/data/ha-mcp
+# Its settings page would change this app's options and restart it.
+export HA_MCP_DISABLE_SETTINGS_UI=true
+# Work with a companion component of another version (see ha-mcp's docs).
+export LEGACY_COMPONENT_FALLBACK=true
+export HA_MCP_DISABLE_UPDATE_CHECK=true FASTMCP_CHECK_FOR_UPDATES=off
+export FASTMCP_SHOW_SERVER_BANNER=false FASTMCP_ENABLE_RICH_LOGGING=false
+cd /data/ha-mcp || exit 1
+exec s6-setuidgid hamcp /opt/ha-mcp/.venv/bin/ha-mcp-web \
+    > >(exec /usr/lib/t3-app/log-filter ha-mcp) 2>&1

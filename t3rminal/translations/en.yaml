@@ -1,0 +1,29 @@
+---
+configuration:
+  secrets_yaml_access:
+    name: Access to secrets.yaml
+    description: >-
+      Whether agents may read and change secrets.yaml, in any folder. "none"
+      stops reading, but an agent can still delete or replace the file.
+  storage_access:
+    name: Access to .storage
+    description: >-
+      Whether agents may read and change Home Assistant's .storage folder, which
+      holds sign-in tokens and the credentials of your integrations.
+  database_access:
+    name: Access to databases
+    description: >-
+      Whether agents may read and change the database files (*.db) at the top of
+      your configuration folder, such as the recorder's history.
+  enable_ha_mcp:
+    name: Home Assistant tools
+    description: >-
+      Give agents ha-mcp, a set of tools that can see and control Home Assistant
+      as an administrator. The file options above do not limit these tools.
+  apt_packages:
+    name: Extra Debian packages
+    description: Installed each time the app starts.
+network:
+  3773/tcp: >-
+    T3 Code server. Leave empty unless you want to connect over your own network
+    instead of T3 Connect.

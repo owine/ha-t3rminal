@@ -1,0 +1,8 @@
+#!/bin/bash
+# Close the protected files before T3 starts. If this fails, the container
+# stops: without the rules, agents could read the user's secrets.
+mapfile -t args </run/t3-app/access-args
+if ! python3 -I /usr/lib/t3-app/config_access.py /config "${args[@]}"; then
+    echo "config-access: T3 Code will not start, because /config is not protected" >&2
+    exit 1
+fi

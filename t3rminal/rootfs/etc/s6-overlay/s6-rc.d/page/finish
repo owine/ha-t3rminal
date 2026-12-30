@@ -1,0 +1,8 @@
+#!/bin/bash
+# While the page was down, something else took its port. That can only be an
+# agent, and Home Assistant would show what it serves as this app's page.
+if [ "$1" = 98 ]; then
+    echo "page: another program holds port 7680; stopping the app" >&2
+    pkill -KILL -u t3
+    /run/s6/basedir/bin/halt
+fi

@@ -1,0 +1,62 @@
+---
+name: "T3rminal (unofficial)"
+description: "Run coding agents on your Home Assistant from T3 Code's apps. Not affiliated with T3 Tools."
+version: "0.1.0"
+slug: "agent_dock" # names the data folder, so it can never change
+init: false # the base image has its own
+arch:
+  - aarch64
+  - amd64
+url: "https://github.com/owine/ha-t3rminal"
+# At least ha-mcp's MIN_HOME_ASSISTANT_VERSION (2026.12.1). 2026.12.2 fixes a
+# security issue in it.
+homeassistant: "2026.12.2"
+
+ingress: true
+ingress_port: 7680
+panel_icon: mdi:robot-outline
+panel_title: "T3rminal"
+panel_admin: true
+
+ports:
+  3773/tcp: null
+
+map:
+  - type: homeassistant_config
+    read_only: false
+    path: /config
+  - type: share
+    read_only: false
+
+# For ha-mcp. No other process gets the token.
+hassio_api: true
+hassio_role: manager
+homeassistant_api: true
+# ha-mcp needs the token and this way to Home Assistant, which Supervisor may
+# stop giving to apps by default.
+supervisor_api_tcp: true
+homeassistant_api_proxy: true
+
+# T3 saves its threads when it stops, and may need longer than the default 10 s.
+timeout: 30
+
+# Stop the app during a backup, so that T3's database is copied whole.
+backup: cold
+backup_exclude: # matched from the right, so each names the data folder
+  - "*_agent_dock/home/.cache"
+  - "*_agent_dock/home/.npm"
+  - "*_agent_dock/t3/caches"
+
+options:
+  secrets_yaml_access: none
+  storage_access: none
+  database_access: none
+  enable_ha_mcp: true
+  apt_packages: []
+schema:
+  secrets_yaml_access: list(none|full)
+  storage_access: list(none|full)
+  database_access: list(none|full)
+  enable_ha_mcp: bool
+  apt_packages:
+    - match(^[a-z0-9][a-z0-9+.-]+$)

@@ -1,0 +1,234 @@
+#!/usr/bin/env bash
+# Start the app as Supervisor would, against tests/stub_supervisor.py, and check
+# it from the outside and as the t3 user. Needs the network: apt and T3 Connect.
+# Docker Desktop has no AppArmor, so this says nothing about apparmor.txt.
+# Arguments choose scenarios (the functions below `start`); default: all.
+# shellcheck disable=SC2329 # the scenarios are called by name
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 1
+docker build -q -t t3rminal:test t3rminal >/dev/null || exit 1
+
+p=t3rminal-test
+logs=$(mktemp -d)
+cleanup() {
+    docker ps -aq --filter "name=^$p-" | xargs docker rm -f >/dev/null 2>&1
+    docker volume ls -q --filter "name=^$p-" | xargs docker volume rm >/dev/null 2>&1
+    docker network rm $p >/dev/null 2>&1
+    rm -rf "$logs"
+}
+trap cleanup EXIT
+
+# check NAME EXPECTED ACTUAL
+check() {
+    if [ "$2" = "$3" ]; then echo "PASS  $1"; else echo "FAIL  $1 (expected '$2', got '$3')"; fi
+}
+# until_ok SECONDS COMMAND...
+until_ok() {
+    local end=$((SECONDS + $1))
+    shift
+    until "$@" >/dev/null 2>&1; do
+        [ "$SECONDS" -lt "$end" ] || return 1
+        sleep 0.3
+    done
+}
+root() { docker exec "$p-$name" "$@"; }
+# docker exec passes on the container's first environment, token included, which
+# no service of the app does.
+as_t3() {
+    docker exec -u t3 -w /config -e HOME=/data/home -e T3CODE_HOME=/data/t3 "$p-$name" \
+        env -u SUPERVISOR_TOKEN -u HASSIO_TOKEN "$@"
+}
+ingress() { docker exec "$p-supervisor" curl -sS -m 10 "$@"; }
+t3_answers() { root curl -fsS -m 2 http://127.0.0.1:3773/; }
+running() { docker inspect -f '{{.State.Running}}' "$p-$name"; }
+
+t3_pid() { root s6-svstat -o pid /run/service/t3; }
+stopped() { [ "$(running)" = false ]; }
+
+# start [MOUNT OPTION [DOCKER OPTION...]]: a fresh app named $name
+start() {
+    docker run --rm -v "$p-$name-config:/config" --entrypoint bash t3rminal:test -c '
+        cd /config; mkdir .storage packages
+        echo "a: 1" >configuration.yaml; echo db >home-assistant_v2.db
+        echo "pw: x" | tee secrets.yaml >packages/secrets.yaml; echo token >.storage/auth'
+    docker run -d --name "$p-$name" --network "$p" --security-opt seccomp=unconfined \
+        -e SUPERVISOR_TOKEN=stub-token -e HASSIO_TOKEN=stub-token \
+        -e SUPERVISOR_SOCKET=/run/supervisor/api/supervisor.sock \
+        --mount "type=volume,src=$p-sockets,dst=/run/supervisor/api,volume-subpath=$name" \
+        -v "$p-$name-config:/config:${1:-rw}" -v "$p-$name-data:/data" \
+        -v "$p-$name-share:/share" "${@:2}" t3rminal:test >/dev/null
+}
+
+default() {
+    start
+    until_ok 90 t3_answers || { echo "FAIL  T3 does not answer"; return; }
+    echo "PASS  T3 answers"
+    check "T3 runs as its own user and group" "61000 61000 61000" \
+        "$(root ps -o uid=,gid=,supgid= -p "$(t3_pid)" | xargs)"
+    check "T3 is closed to other apps" closed \
+        "$(ingress "http://$p-$name:3773/" >/dev/null 2>&1 || echo closed)"
+
+    # The token and codes
+    # shellcheck disable=SC2016 # [t] keeps the search from finding itself
+    local search='grep -rsl "stub-[t]oken" /run /etc /tmp /var /data /config
+        cat /proc/*/environ /proc/*/cmdline 2>/dev/null | tr "\0" "\n" | grep "stub-[t]oken"'
+    check "t3 cannot find the Supervisor token" "" "$(as_t3 bash -c "$search")"
+    check "nor use Supervisor's socket" denied "$(as_t3 curl -s --unix-socket \
+        /run/supervisor/api/supervisor.sock http://supervisor/addons/self/info || echo denied)"
+    check "though root can" /run/t3-app/supervisor-token "$(root bash -c "$search" | head -n 1)"
+    check "no pairing code in the log" "" "$(docker logs "$p-$name" 2>&1 | grep -E '^Token|Pairing URL|token=|█')"
+
+    # Files
+    check "agents can edit configuration.yaml" ok "$(as_t3 sh -c 'echo b >>configuration.yaml && echo ok')"
+    check "agents can use /share" ok "$(as_t3 sh -c 'echo b >/share/new && echo ok')"
+    for file in secrets.yaml packages/secrets.yaml .storage/auth home-assistant_v2.db; do
+        check "agents cannot read $file" denied "$(as_t3 cat "$file" 2>/dev/null || echo denied)"
+    done
+    root sh -c 'cd /config && echo "pw: new" >tmp && mv tmp secrets.yaml'
+    sleep 1
+    check "nor after Home Assistant replaces it" denied "$(as_t3 cat secrets.yaml 2>/dev/null || echo denied)"
+    for mode in workspace-write danger-full-access; do
+        check "Codex, $mode: writes, no secrets" "ok denied" "$(as_t3 timeout 30 codex sandbox \
+            -c "sandbox_mode=\"$mode\"" -- sh -c \
+            'echo c >>configuration.yaml && echo ok; cat secrets.yaml || echo denied' 2>/dev/null | xargs)"
+    done
+
+    # T3's setup
+    until_ok 60 root curl -fsS http://127.0.0.1:7682/healthz
+    check "ha-mcp answers" 200 "$(root curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7682/healthz)"
+    check "ha-mcp uses its token, not root's socket" SUPERVISOR_TOKEN "$(root s6-setuidgid hamcp bash -c '
+        tr "\0" "\n" </proc/$(pgrep -o -u hamcp)/environ' | grep -oE '^SUPERVISOR_(TOKEN|SOCKET)')"
+    check "ha-mcp is registered" http://127.0.0.1:7682/mcp \
+        "$(as_t3 jq -r '.mcpServers["ha-mcp"] | .url // .transport.url' /data/t3/userdata/settings.json)"
+    check "the policy is in force" approval-required "$(as_t3 t3 policy show | grep -o approval-required)"
+    until_ok 30 root test -e /data/t3-app/first-run-done
+    check "/config is a project" "already exists" "$(as_t3 t3 project add /config 2>&1 | grep -o 'already exists')"
+
+    # The page
+    local page="http://$p-$name:7680"
+    check "the page opens from ingress" 200 "$(ingress -o /dev/null -w '%{http_code}' "$page/")"
+    check "and from nowhere else" 000 "$(root curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7680/)"
+    until_ok 20 sh -c "docker exec $p-supervisor curl -s $page/api/status | grep -q not-linked"
+    check "it shows the status" "0.1.18 not-linked true" \
+        "$(ingress "$page/api/status" | jq -r '[.versions.t3, .connect.state, .rules.ok] | join(" ")')"
+    ingress -o /dev/null -X POST -H 'X-T3rminal: 1' "$page/api/connect"
+    until_ok 20 sh -c "docker exec $p-supervisor curl -s $page/api/status | grep -q '\"waiting\"'"
+    check "it gets a T3 Connect sign-in link" https://accounts.t3.codes/device \
+        "$(ingress "$page/api/status" | jq -r '.link.url // "" | split("?")[0]')"
+}
+
+new_t3() { [ "$(t3_pid)" -gt 0 ] && [ "$(t3_pid)" != "$1" ]; }
+restarts() {
+    start
+    until_ok 90 t3_answers
+    local before
+    before=$(t3_pid)
+    root bash -c 'PATH=/command:$PATH s6-svc -t /run/service/t3' # as the page does
+    until_ok 20 new_t3 "$before"
+    until_ok 30 t3_answers
+    check "T3 comes back after the page restarts it" "1 yes" \
+        "$(root pgrep -cf '^t3 serve') $([ "$(t3_pid)" != "$before" ] && echo yes)"
+    stops_in_time
+}
+stops_in_time() {
+    local stopping=$SECONDS
+    docker stop -t 30 "$p-$name" >/dev/null
+    stopping=$((SECONDS - stopping))
+    check "the app stops in time" yes "$([ "$stopping" -lt 15 ] && echo yes || echo "$stopping s")"
+}
+
+slow_share() {
+    printf '#!/bin/bash\nexec sleep 100\n' >"$logs/slow"
+    chmod 755 "$logs/slow"
+    start rw -v "$logs/slow:/usr/lib/t3-app/share-access:ro"
+    until_ok 90 t3_answers
+    check "T3 does not wait for the pass over /share" yes "$(root pgrep -f 'sleep 10[0]' >/dev/null && echo yes)"
+    stops_in_time
+}
+
+takeover() {
+    start
+    until_ok 90 t3_answers
+    local page
+    page=$(root /command/s6-svstat -o pid /run/service/page)
+    check "agents cannot stop the page" "denied $page" \
+        "$(as_t3 bash -c "kill $page 2>/dev/null || echo denied") $(root /command/s6-svstat -o pid /run/service/page)"
+    # If the page ever stops by itself, an agent may be the first to take its port.
+    root /command/s6-svc -wd -d /run/service/page
+    as_t3 python3 -c 'import http.server as h; h.HTTPServer(("", 7680), h.SimpleHTTPRequestHandler).serve_forever()' \
+        >/dev/null 2>&1 &
+    until_ok 10 sh -c "docker exec $p-supervisor curl -s http://$p-$name:7680/ | grep -q ."
+    root /command/s6-svc -u /run/service/page
+    until_ok 30 stopped
+    check "the app stops when another program holds the page's port" false "$(running)"
+}
+
+keeps() {
+    start
+    until_ok 90 root test -e /data/t3-app/first-run-done
+    as_t3 t3 project remove /config >/dev/null 2>&1
+    local before
+    before=$(as_t3 cat /data/t3/userdata/environment-id)
+    docker restart -t 30 "$p-$name" >/dev/null
+    until_ok 90 t3_answers
+    sleep 6 # the page looks every 5 s
+    check "T3 keeps its identity" "$before" "$(as_t3 cat /data/t3/userdata/environment-id)"
+    check "a project the user removed stays removed" "Added project" \
+        "$(as_t3 t3 project add /config 2>&1 | grep -o 'Added project')"
+}
+
+open() {
+    start
+    until_ok 120 t3_answers || { echo "FAIL  T3 does not answer"; return; }
+    for file in secrets.yaml .storage/auth home-assistant_v2.db; do
+        check "agents can read $file" yes "$(as_t3 cat "$file" >/dev/null 2>&1 && echo yes)"
+    done
+    check "T3 is open to the network" 200 \
+        "$(ingress -o /dev/null -w '%{http_code}' "http://$p-$name:3773/")"
+    check "ha-mcp is off" "null off" "$(as_t3 sh -c 'jq -c .mcpServers /data/t3/userdata/settings.json 2>/dev/null || echo null
+        curl -s http://127.0.0.1:7682/healthz || echo off' | xargs)"
+    check "the extra package is there" /usr/bin/tree "$(root which tree)"
+}
+
+bad_package() {
+    start
+    until_ok 120 t3_answers
+    check "T3 starts without a package that does not exist" yes "$(t3_answers >/dev/null && echo yes)"
+}
+
+no_supervisor() {
+    start
+    until_ok 30 stopped
+    check "the app stops" false "$(running)"
+    check "and T3 never ran" 0 "$(docker logs "$p-$name" 2>&1 | grep -c 'service t3: starting')"
+}
+
+no_rules() {
+    start ro
+    until_ok 30 stopped
+    check "the app stops" false "$(running)"
+    check "and T3 never ran" 0 "$(docker logs "$p-$name" 2>&1 | grep -c 'service t3: starting')"
+}
+
+cleanup
+mkdir -p "$logs"
+docker network create --subnet 172.30.32.0/23 $p >/dev/null || exit 1
+all="default restarts slow_share takeover keeps open bad_package no_supervisor no_rules"
+docker run --rm -v $p-sockets:/sockets --entrypoint bash t3rminal:test -c "cd /sockets && mkdir $all" || exit 1
+docker run -d --name $p-supervisor --network $p --network-alias supervisor --ip 172.30.32.2 \
+    -v $p-sockets:/sockets -v "$PWD:/repo:ro" --entrypoint /opt/ha-mcp/.venv/bin/python \
+    t3rminal:test /repo/tests/stub_supervisor.py >/dev/null || exit 1
+until_ok 10 sh -c "docker logs $p-supervisor | grep -q ready"
+
+scenarios=${*:-$all}
+for name in $scenarios; do $name >"$logs/$name" 2>&1 & done
+wait
+for name in $scenarios; do
+    echo "== $name"
+    cat "$logs/$name"
+    if grep -q '^FAIL' "$logs/$name" || ! grep -q '^PASS' "$logs/$name"; then
+        failed=1
+        docker logs "$p-$name" 2>&1 | tail -n 40
+    fi
+done
+exit "${failed:-0}"

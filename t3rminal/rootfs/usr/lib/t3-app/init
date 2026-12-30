@@ -1,0 +1,55 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# Everything that needs root or the Supervisor's token, once, before the other
+# services. If it fails, the container stops, and T3 never starts.
+
+run=/run/t3-app
+rm -rf "$run"
+install -d -m 755 "$run"
+
+# 1. Options, as files that each service reads.
+: >"$run/access-args"
+for key in secrets:secrets_yaml_access storage:storage_access database:database_access; do
+    if [ "$(bashio::config "${key#*:}" none)" = full ]; then
+        echo "--full=${key%%:*}" >>"$run/access-args"
+        bashio::log.warning "Agents can read and change what ${key#*:} protects"
+    fi
+done
+port=$(bashio::app.port 3773)
+if bashio::var.has_value "$port"; then
+    echo 0.0.0.0 >"$run/t3-host"
+else
+    echo 127.0.0.1 >"$run/t3-host"
+fi
+ha_mcp=off
+if bashio::config.true enable_ha_mcp; then ha_mcp=on; fi
+echo "$ha_mcp" >"$run/ha-mcp"
+packages=$(bashio::config apt_packages)
+
+# 2. The base image leaves the token where every user can read it. Only the
+# ha-mcp service may have it.
+(umask 077 && printf %s "$SUPERVISOR_TOKEN" >"$run/supervisor-token")
+rm -f /run/s6/container_environment/{SUPERVISOR,HASSIO}_TOKEN
+unset SUPERVISOR_TOKEN HASSIO_TOKEN
+bashio::cache.flush_all
+
+# 3. Folders. Agents control what is in the t3 ones, so root changes only the
+# folders themselves and never looks inside.
+install -d -m 755 -o t3 -g t3 /data/t3 /data/home
+install -d -m 755 -o root -g root /data/t3-app
+install -d -m 700 -o hamcp -g hamcp /data/ha-mcp /data/ha_mcp_backups
+
+# 4. Extra packages.
+if [ -n "$packages" ]; then
+    mapfile -t names <<<"$packages"
+    bashio::log.info "Installing packages: ${names[*]}"
+    if ! { timeout 120 apt-get update -qq &&
+        timeout 600 apt-get install -yqq --no-install-recommends --no-remove -- "${names[@]}"; }; then
+        bashio::log.warning "Could not install all of apt_packages. T3 Code starts without them."
+    fi
+fi
+
+# 5. As t3, because agents control this folder too.
+if ! timeout 10 s6-setuidgid t3 python3 -I /usr/lib/t3-app/register_ha_mcp.py "$ha_mcp"; then
+    bashio::log.warning "Could not register ha-mcp with T3 Code"
+fi

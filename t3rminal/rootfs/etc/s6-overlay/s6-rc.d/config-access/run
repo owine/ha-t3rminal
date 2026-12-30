@@ -1,0 +1,4 @@
+#!/bin/bash
+mapfile -t args </run/t3-app/access-args
+exec python3 -I /usr/lib/t3-app/config_access.py /config "${args[@]}" \
+    --watch /run/t3-app/rules.json

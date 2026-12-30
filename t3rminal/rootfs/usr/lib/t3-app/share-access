@@ -1,0 +1,5 @@
+#!/bin/bash
+# One pass over /share, on its own so that a large one does not delay T3.
+# .storage and databases are protected only in /config, secrets.yaml everywhere.
+mapfile -t args </run/t3-app/access-args
+exec python3 -I /usr/lib/t3-app/config_access.py /share --not-config "${args[@]}"

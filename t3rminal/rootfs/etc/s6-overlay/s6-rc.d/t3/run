@@ -1,0 +1,18 @@
+#!/command/with-contenv bash
+# shellcheck shell=bash
+# T3 continues its threads when it starts, and an agent that finds ha-mcp not
+# answering goes without its tools. Only at the app's start, when ha-mcp is
+# starting too.
+if [ "$(</run/t3-app/ha-mcp)" = on ] && [ ! -e /run/t3-app/t3-started ]; then
+    if ! curl -fsS -o /dev/null --retry 60 --retry-delay 1 --retry-all-errors \
+        --max-time 5 --retry-max-time 60 http://127.0.0.1:7682/healthz 2>/dev/null; then
+        echo "t3: ha-mcp is not answering; starting T3 Code without waiting for it" >&2
+    fi
+fi
+
+export HOME=/data/home T3CODE_HOME=/data/t3
+export DISABLE_AUTOUPDATER=1 # Claude Code comes with the image
+cd /config || exit 1
+touch /run/t3-app/t3-started
+exec s6-setuidgid t3 t3 serve --host "$(</run/t3-app/t3-host)" --port 3773 \
+    > >(exec /usr/lib/t3-app/log-filter t3)
