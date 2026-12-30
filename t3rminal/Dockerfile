@@ -112,11 +112,14 @@ COPY --from=cloudflared /usr/local/bin/cloudflared /usr/local/bin/
 COPY --from=gh /usr/local/bin/gh /usr/local/bin/
 COPY --from=uv /usr/local/bin/uv /usr/local/bin/uvx /usr/local/bin/
 RUN ln -s /opt/t3/t3 /opt/codex/bin/codex /opt/node/bin/{node,npm,npx} /usr/local/bin/; \
-    useradd --uid 1000 --no-create-home --home-dir /data/home --shell /bin/bash t3; \
-    useradd --uid 1001 --no-create-home --home-dir /data/ha-mcp --shell /usr/sbin/nologin hamcp; \
-    # Agents must not be able to change what the image holds. Archives name
-    # their maker's user ID, which can be one of these two.
-    test -z "$(find / -xdev \( -uid 1000 -o -uid 1001 -o -gid 1000 -o -gid 1001 \
+    # Not 1000, the first user of most systems: the rules take what belongs to t3
+    # for the work of agents, and a copied /config can belong to 1000.
+    groupadd --gid 61000 t3; groupadd --gid 61001 hamcp; \
+    useradd --uid 61000 --gid t3 --no-create-home --home-dir /data/home --shell /bin/bash t3; \
+    useradd --uid 61001 --gid hamcp --no-create-home --home-dir /data/ha-mcp --shell /usr/sbin/nologin hamcp; \
+    # Agents must not be able to change what the image holds. Everything in it
+    # is root's or Debian's, not of the user who made some archive.
+    test -z "$(find / -xdev \( -uid +999 ! -uid 65534 -o -gid +999 ! -gid 65534 \
         -o -type f -perm -0002 -o -type d -perm -0002 ! -perm -1000 \) -print -quit)"
 
 COPY rootfs/ /

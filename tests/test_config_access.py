@@ -7,14 +7,18 @@ import stat
 import subprocess
 import sys
 import tempfile
+import textwrap
+import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, os.environ.get("APP_LIB", "/usr/lib/t3-app"))
 import config_access  # noqa: E402
 
-T3 = {"user": 1000, "group": 1000, "extra_groups": []}
+T3_UID = config_access.T3_UID
+T3 = {"user": T3_UID, "group": T3_UID, "extra_groups": []}
 
 
 class Tree(unittest.TestCase):
@@ -55,24 +59,60 @@ class Tree(unittest.TestCase):
     def assert_t3_cannot(self, script):
         self.assertFalse(self.t3(script)[0], script)
 
+    def as_t3(self, code, *names):
+        """Run Python as t3 for each name in the tree."""
+        code = f"import os, struct, sys\nfor name in sys.argv[1:]:\n{textwrap.indent(code, '    ')}"
+        subprocess.run([sys.executable, "-c", code, *names], cwd=self.root, check=True, **T3)
+
+    def deny_itself(self, *names):
+        """As t3: give its own entries the rules' mark for closed ones."""
+        acl = config_access.with_t3(config_access.acl_from_mode(0o755), 0)
+        raw = config_access.VERSION + b"".join(config_access.ENTRY.pack(*e) for e in acl)
+        self.as_t3(f"os.setxattr(name, 'system.posix_acl_access', {raw!r})", *names)
+
+    def fill(self, *names):
+        """As t3: leave its own entries no room for an ACL."""
+        self.as_t3(
+            "for kind in ('access', 'default'):\n"
+            "    try: os.removexattr(name, 'system.posix_acl_' + kind)\n"
+            "    except OSError: pass\n"
+            "try: os.chmod(name, 0o777)\n"
+            "except OSError: pass  # root's\n",
+            *names,
+        )
+        self.fill_rest(*names)
+
+    def fill_rest(self, *names):
+        """As t3: use all the room that is left for attributes."""
+        self.as_t3(
+            "for size in (1000, 100, 10, 1):\n"
+            "    try:\n"
+            "        for i in range(99): os.setxattr(name, f'user.{size}.{i}', b'x' * size)\n"
+            "    except OSError: pass\n",
+            *names,
+        )
+
     def replace_with_files_without_room_for_an_acl(self):
-        """As t3: secrets.yaml and .storage, full of other extended attributes."""
         self.apply()
         self.assert_t3_can(
             "rm secrets.yaml && echo mine > secrets.yaml && mv .storage old && mkdir .storage"
         )
-        fill = (
-            "import os\nfor name in ('secrets.yaml', '.storage'):\n"
-            "    for kind in ('access', 'default'):\n"
-            "        try: os.removexattr(name, 'system.posix_acl_' + kind)\n"
-            "        except OSError: pass\n"
-            "    os.chmod(name, 0o777)\n"
-            "    for size in (1000, 100, 10, 1):\n"
-            "        try:\n"
-            "            for i in range(99): os.setxattr(name, f'user.{size}.{i}', b'x' * size)\n"
-            "        except OSError: pass\n"
+        self.fill("secrets.yaml", ".storage")
+
+    def hold_with_a_lease(self):
+        """As t3: a secrets.yaml of its own that nobody else can open."""
+        self.assert_t3_can("rm secrets.yaml && echo mine > secrets.yaml")
+        hold = (
+            "import fcntl, os, signal, time\nsignal.signal(signal.SIGIO, signal.SIG_IGN)\n"
+            "fd = os.open('secrets.yaml', os.O_RDWR)\n"
+            "fcntl.fcntl(fd, fcntl.F_SETLEASE, fcntl.F_WRLCK)\nprint(flush=True)\ntime.sleep(60)"
         )
-        subprocess.run([sys.executable, "-c", fill], cwd=self.root, check=True, **T3)
+        holder = subprocess.Popen(
+            [sys.executable, "-c", hold], cwd=self.root, stdout=subprocess.PIPE, **T3
+        )
+        self.addCleanup(holder.communicate)
+        self.addCleanup(holder.kill)
+        holder.stdout.readline()
 
 
 class Rules(Tree):
@@ -87,8 +127,10 @@ class Rules(Tree):
         self.assert_t3_can("./run.sh")
 
     def test_protected_files_are_unreadable(self):
+        self.write("home-assistant_v2.db-journal", "db\n")
         self.apply()
         for name in ("secrets.yaml", "packages/secrets.yaml", "home-assistant_v2.db",
+                     "home-assistant_v2.db-journal",
                      ".storage/auth", ".storage/core.config"):
             self.assert_t3_cannot(f"cat {name}")
 
@@ -96,6 +138,300 @@ class Rules(Tree):
         self.apply("storage")
         self.assert_t3_can("cat .storage/auth && echo x >> .storage/core.config")
         self.assert_t3_cannot("cat secrets.yaml")
+
+    def test_full_does_not_open_what_another_option_closed(self):
+        self.write("ssh/id", "key\n", 0o600).parent.chmod(0o700)
+        self.write("id", "key\n", 0o600)
+        for full, script, path in (
+            ("database", "mv .storage x.db", "x.db/core.config"),
+            ("database", "mv secrets.yaml x.db", "x.db"),
+            ("database", "mv ssh x.db", "x.db/id"),
+            ("database", "mv id x.db", "x.db"),
+            ("database", "mv packages x.db", "x.db/secrets.yaml"),
+            ("secrets", "mv secrets.yaml s; mv .storage secrets.yaml", "secrets.yaml/core.config"),
+            ("secrets", "mv id packages/secrets.yaml", "packages/secrets.yaml"),
+            ("storage", "mv secrets.yaml .storage/s", ".storage/s"),
+            ("storage", "mv home-assistant_v2.db .storage/d", ".storage/d"),
+            ("storage", "mv id .storage/id", ".storage/id"),
+            ("storage", "mv .storage s; mv ssh .storage", ".storage/id"),
+            ("storage", "mv .storage s; mv packages .storage", ".storage/secrets.yaml"),
+        ):
+            for first in ((), (full,)):  # the option was changed, or always so
+                with self.subTest(full=full, script=script, first=first):
+                    tree, kept = self.root, self.root.with_suffix(".kept")
+                    subprocess.run(["cp", "-a", tree, kept], check=True)
+                    try:
+                        self.apply(*first)
+                        self.apply(full)
+                        self.assert_t3_can(script)
+                        self.apply(full)
+                        self.assertTrue((self.root / path).exists())
+                        self.assert_t3_cannot(f"cat {path}")
+                    finally:
+                        shutil.rmtree(tree)
+                        kept.rename(tree)
+
+    def test_what_one_option_closed_is_not_taken_for_anothers_later(self):
+        self.write("ssh/id", "key\n", 0o600).parent.chmod(0o700)
+        self.apply()
+        self.assert_t3_can("mv secrets.yaml x.db && mv .storage s && mv ssh .storage")
+        self.apply()
+        self.apply("database", "storage")
+        self.assert_t3_cannot("cat x.db")
+        self.assert_t3_cannot("cat .storage/id")
+
+    def test_full_opens_what_was_closed_before_whatever_its_mode(self):
+        self.write("secrets.yaml", "pw\n", 0o600)
+        self.write("home-assistant_v2.db", "db\n", 0o600)
+        self.apply()
+        self.assert_t3_can("echo mine > n && mv n packages/secrets.yaml")
+        self.apply()
+        self.apply("secrets", "database")
+        self.assert_t3_can("cat secrets.yaml packages/secrets.yaml home-assistant_v2.db")
+        self.assertEqual(self.apply("secrets", "database")["changed"], 0)
+
+    def test_an_entry_opens_only_when_all_that_closed_it_are_full(self):
+        self.write(".storage/secrets.yaml", "pw\n")
+        self.apply()
+        # What the agent moved to one protected name and then to another.
+        self.assert_t3_can("mv configuration.yaml x.db")
+        self.apply()
+        self.assert_t3_can("rm secrets.yaml && mv x.db secrets.yaml")
+        self.apply()
+        self.apply("database")
+        self.assert_t3_can("mv secrets.yaml x")
+        self.apply("database")
+        self.assert_t3_cannot("cat x")
+        self.apply("storage")
+        self.assert_t3_can("mv .storage/secrets.yaml y")
+        self.apply("storage")
+        self.assert_t3_cannot("cat y")
+        self.apply("storage", "secrets", "database")
+        self.assert_t3_can("cat x y")
+
+    def test_a_private_file_opens_when_its_owner_opens_it(self):
+        key = self.write("id", "key\n", 0o600)
+        self.apply()
+        self.assert_t3_can("mv id x.db")
+        self.apply()
+        self.apply("database")
+        self.assert_t3_cannot("cat x.db")
+        (self.root / "x.db").rename(key)
+        self.apply("database")
+        self.assert_t3_cannot("cat id")
+        key.chmod(0o644)
+        self.apply("database")
+        self.assert_t3_can("cat id")
+
+    def test_a_deny_without_a_reason_stays(self):
+        self.apply()
+        for name in ("a", "b.db"):
+            path = self.write(name, "x\n")
+            acl = config_access.with_t3(config_access.acl_from_mode(0o644), 0)
+            with path.open() as file:
+                config_access.write_acl(file.fileno(), config_access.ACCESS, acl)
+        self.apply("database")
+        self.assert_t3_cannot("cat a")
+        self.assert_t3_cannot("cat b.db")
+
+    def test_the_reason_is_written_when_t3_cannot_change_it_any_more(self):
+        self.apply()
+        self.assert_t3_can("mv configuration.yaml packages/secrets.yaml")
+        order, setxattr = [], os.setxattr
+
+        def spy(entry, name, value):
+            order.append(name)
+            setxattr(entry, name, value)
+
+        with mock.patch.object(config_access.os, "setxattr", spy):
+            self.apply()
+        self.assertEqual(order, [config_access.ACCESS, config_access.RECORD])
+
+    def test_links_of_t3_with_protected_names_are_removed(self):
+        self.apply()
+        self.assert_t3_can(
+            "mv .storage old && mkdir s && ln -s s .storage"
+            " && rm secrets.yaml packages/secrets.yaml && ln -s s.yaml secrets.yaml"
+            " && mkfifo packages/secrets.yaml && ln -s a b"
+        )
+        self.apply(dry_run=True)
+        self.assertTrue((self.root / ".storage").is_symlink())
+        self.apply()
+        for name in (".storage", "secrets.yaml", "packages/secrets.yaml"):
+            self.assertFalse(os.path.lexists(self.root / name), name)
+        self.assertTrue((self.root / "b").is_symlink())
+        self.assert_t3_can("ln -s a .storage")
+        self.apply("storage")
+        self.assertTrue((self.root / ".storage").is_symlink())
+
+    def test_links_of_the_user_are_fine_if_they_lead_to_something_closed(self):
+        (self.root / "packages/secrets.yaml").unlink()
+        (self.root / "packages/secrets.yaml").symlink_to("../secrets.yaml")
+        (self.root / "nowhere.db").symlink_to("nowhere")
+        (self.root / "nothing.db").symlink_to("/dev/null")
+        (self.root / "private").mkdir(0o700)
+        self.write("private/s.yaml", "pw\n")
+        (self.root / "hidden.db").symlink_to("private/s.yaml")
+        run = config_access.Pass()
+        run.run(self.root)
+        self.assertEqual(run.error_paths, [])
+        self.write("open.yaml", "pw\n")
+        (self.root / "b").mkdir()
+        link = self.root / "b/secrets.yaml"
+        problem = f"{link}: agents can read what this link leads to"
+        for target in ("../open.yaml", "/proc/version", "../mine.yaml"):  # /proc has no ACLs
+            with self.subTest(target):
+                link.unlink(missing_ok=True)
+                link.symlink_to(target)
+                self.assert_t3_can("rm -f mine.yaml; echo x > mine.yaml; chmod 0 mine.yaml")
+                run = config_access.Pass()
+                run.run(self.root)
+                self.assertEqual((run.error_paths, run.counts["exposed"]), ([problem], 0))
+                self.assertTrue(link.is_symlink())
+        self.assertEqual(self.main(), 0)  # no reason to keep the app from starting
+
+    def test_a_link_of_t3_that_leads_to_something_closed_stays_in_a_folder(self):
+        self.apply()
+        self.assert_t3_can("mkdir a && ln -s ../secrets.yaml a/secrets.yaml")
+        self.assert_t3_can("ln -s secrets.yaml l.db")
+        self.apply()
+        self.assertTrue((self.root / "a/secrets.yaml").is_symlink())
+        self.assertFalse((self.root / "l.db").is_symlink())
+        for target in ("../n", "../b", "../mine"):  # nowhere, open to t3, its own
+            with self.subTest(target):
+                self.write("b", "x\n")
+                self.assert_t3_can(f"touch mine; chmod 0 mine; ln -sf {target} a/secrets.yaml")
+                self.apply()
+                self.assertFalse((self.root / "a/secrets.yaml").is_symlink())
+
+    def test_links_of_the_first_user_of_another_system_are_not_t3s(self):
+        self.write("s.yaml", "pw\n")
+        (self.root / "secrets.yaml").unlink()
+        (self.root / "secrets.yaml").symlink_to("s.yaml")
+        key = self.write("id", "key\n", 0o600)
+        subprocess.run(["chown", "-Rh", "1000:1000", self.root], check=True)
+        config_access.Pass().run(self.root)
+        self.assertTrue((self.root / "secrets.yaml").is_symlink())
+        self.assertEqual(key.stat().st_uid, 1000)
+        self.assert_t3_cannot("cat id")
+
+    def test_a_link_in_a_very_deep_folder_does_not_stop_the_app(self):
+        self.apply()
+        self.assert_t3_can(
+            "n=$(printf %0200d 0); for i in $(seq 25); do mkdir $n && cd -P $n || exit 1; done;"
+            " ln -s x secrets.yaml"
+        )
+        self.assertEqual(self.main(), 0)
+        self.assert_t3_can(
+            "n=$(printf %0200d 0); for i in $(seq 25); do cd -P $n || exit 1; done;"
+            " [ ! -L secrets.yaml ]"
+        )
+
+    def test_a_protected_name_on_another_disk_is_a_problem(self):
+        run = config_access.Pass()
+        run.run("/mnt")
+        problem = "/mnt/.storage: this is on another disk, which this app leaves alone"
+        self.assertEqual(run.error_paths, [problem])
+
+    def test_t3_cannot_say_what_closed_a_file(self):
+        # Its own file, which it can also close itself, and root's that it may write to.
+        for make in ("echo mine > secrets.yaml", "mv configuration.yaml secrets.yaml"):
+            for option, elsewhere in (("database", "x.db"), ("storage", ".storage/x")):
+                with self.subTest(make=make, option=option):
+                    self.write("configuration.yaml", "a: 1\n")
+                    self.apply(option)
+                    self.assert_t3_can(f"rm -f secrets.yaml; {make}")
+                    claim = f"os.setxattr(name, {config_access.RECORD!r}, {option.encode()!r})"
+                    self.as_t3(claim, "secrets.yaml")
+                    if make.startswith("echo"):
+                        self.deny_itself("secrets.yaml")
+                    self.apply(option)
+                    self.assert_t3_can(f"mv secrets.yaml {elsewhere}")
+                    self.apply(option)
+                    self.assert_t3_cannot(f"cat {elsewhere}")
+
+    def test_t3_cannot_leave_no_room_for_the_rules(self):
+        self.apply("storage")
+        self.fill("configuration.yaml", "packages")
+        self.assert_t3_can("mv configuration.yaml packages/secrets.yaml")
+        # A folder of its own can also have ACLs that are too large to add to.
+        self.assert_t3_can("mkdir x.db")
+        mask = (config_access.MASK, 5, config_access.NO_ID)
+        rest = sorted([*config_access.acl_from_mode(0o755), mask], key=lambda e: e[0])
+        rest = [config_access.ENTRY.pack(*entry) for entry in rest]
+        start, end = config_access.VERSION + rest[0], b"".join(rest[1:])
+        self.as_t3(
+            "for kind in ('access', 'default'):\n"
+            "    for count in range(500, 0, -1):\n"
+            "        users = b''.join(struct.pack('<HHI', 2, 4, 2000 + i) for i in range(count))\n"
+            f"        acl = {start!r} + users + {end!r}\n"
+            "        try: os.setxattr(name, 'system.posix_acl_' + kind, acl); break\n"
+            "        except OSError: pass\n",
+            "x.db",
+        )
+        self.apply("storage")
+        self.assert_t3_cannot("ls x.db")
+        self.assert_t3_can("mv packages/secrets.yaml .storage/a")
+        self.apply("storage")
+        self.assert_t3_cannot("cat .storage/a")
+
+    def test_a_folder_named_like_a_database_does_not_open_secrets_in_it(self):
+        self.apply("database")
+        self.assert_t3_can("mkdir x.db")
+        self.write("x.db/secrets.yaml", "pw\n")
+        self.write("x.db/id", "key\n", 0o600)
+        self.apply("database")
+        self.assert_t3_cannot("cat x.db/secrets.yaml")
+        self.assert_t3_cannot("cat x.db/id")
+
+    def test_other_folders_than_config(self):
+        self.apply()
+        share = Path(tempfile.mkdtemp(dir="/work"))
+        self.addCleanup(shutil.rmtree, share)
+        share.chmod(0o755)
+        subprocess.run(["cp", "-a", self.root / ".storage", share / "copy"], check=True)
+        for name in ("secrets.yaml", "x.db"):
+            (share / name).write_text("x\n")
+        for options, readable in (((), ["x.db"]), (("--full=secrets",), ["x.db", "secrets.yaml"])):
+            program = [sys.executable, config_access.__file__, share, "--not-config", *options]
+            subprocess.run(program, check=True, capture_output=True)
+            for name in ("x.db", "secrets.yaml", "copy/core.config"):
+                self.assertEqual(self.t3(f"cat {share}/{name}")[0], name in readable, name)
+
+    def test_files_made_since_the_last_pass_open_with_their_option(self):
+        self.apply()
+        self.write(".storage/new", "n\n", 0o600)
+        self.apply("storage")
+        self.assert_t3_can("cat .storage/new .storage/auth")
+
+    def test_no_folder_of_t3_escapes_the_rules(self):
+        self.apply()
+        for name in ("private", "denied", "filled"):
+            self.assert_t3_can(f"mkdir {name}")
+        self.assert_t3_can("chmod 700 private")
+        self.deny_itself("denied")
+        self.fill("filled")
+        for name in ("private", "denied", "filled"):
+            self.write(f"{name}/secrets.yaml", "pw\n")
+        run = config_access.Pass()
+        run.run(self.root)
+        for name in ("private", "denied", "filled"):
+            self.assertTrue((self.root / name / "secrets.yaml").exists())
+            self.assert_t3_cannot(f"cat {name}/secrets.yaml")
+
+    def test_exit_status_says_whether_t3_may_start(self):
+        self.assertEqual(self.main(), 0)
+        self.hold_with_a_lease()
+        self.assertEqual(self.main(), 1)
+
+    def main(self):
+        program = [sys.executable, config_access.__file__, self.root]
+        return subprocess.run(program, capture_output=True).returncode
+
+    def test_other_file_systems_are_left_alone(self):
+        run = config_access.Pass()
+        run.run("/", ["proc", "dev", "sys"])
+        self.assertEqual((run.counts["seen"], run.counts["skipped"]), (0, 3))
 
     def test_changing_full_back_to_none(self):
         self.apply("secrets", "storage")
@@ -179,18 +515,7 @@ class Rules(Tree):
 
     def test_a_file_held_open_with_a_lease_is_closed_anyway(self):
         self.apply()
-        self.assert_t3_can("rm secrets.yaml && echo mine > secrets.yaml")
-        hold = (
-            "import fcntl, os, signal, time\nsignal.signal(signal.SIGIO, signal.SIG_IGN)\n"
-            "fd = os.open('secrets.yaml', os.O_RDWR)\n"
-            "fcntl.fcntl(fd, fcntl.F_SETLEASE, fcntl.F_WRLCK)\nprint(flush=True)\ntime.sleep(60)"
-        )
-        holder = subprocess.Popen(
-            [sys.executable, "-c", hold], cwd=self.root, stdout=subprocess.PIPE, **T3
-        )
-        self.addCleanup(holder.communicate)
-        self.addCleanup(holder.kill)
-        holder.stdout.readline()
+        self.hold_with_a_lease()
         run = config_access.Pass()
         run.run(self.root)
         self.assertEqual(run.counts["exposed"], 1)  # the first pass must not call this fine
@@ -223,8 +548,16 @@ class Rules(Tree):
         self.assertEqual(self.apply()["changed"], 0)
 
     def test_dry_run_changes_nothing(self):
+        os.chown(self.root / "secrets.yaml", T3_UID, T3_UID)
         self.assertGreater(self.apply(dry_run=True)["changed"], 0)
         self.assert_t3_cannot("echo b >> configuration.yaml")
+        self.assertEqual((self.root / "secrets.yaml").stat().st_uid, T3_UID)
+
+    def test_a_shallow_pass_leaves_out_what_is_in_folders(self):
+        run = config_access.Pass(shallow=True)
+        run.run(self.root, [".storage"])
+        self.assertEqual(run.counts["seen"], 1)
+        self.assert_t3_cannot("cat .storage/core.config")
 
     def test_only_named_entries(self):
         self.apply()
@@ -243,9 +576,12 @@ class Watch(Tree):
         self.state = Path(tempfile.mkdtemp(dir="/work")) / "rules.json"
         self.addCleanup(shutil.rmtree, self.state.parent)
 
-    def watch(self):
+    def watch(self, *options, setup=""):
+        code = f"import config_access, os, sys\n{setup}\nconfig_access.main(sys.argv[1:])"
         program = subprocess.Popen(
-            [sys.executable, config_access.__file__, self.root, "--watch", self.state]
+            [sys.executable, "-c", code, self.root, "--watch", self.state, *options],
+            env={**os.environ, "PYTHONPATH": os.path.dirname(config_access.__file__)},
+            stderr=subprocess.DEVNULL,
         )
         self.addCleanup(program.wait)
         self.addCleanup(program.terminate)
@@ -265,6 +601,150 @@ class Watch(Tree):
             self.eventually(lambda name=name: not self.t3(f"cat {name}")[0])
         self.write("tmp", "new\n").rename(self.root / "configuration.yaml")
         self.eventually(lambda: self.t3("echo b >> configuration.yaml")[0])
+
+    def test_files_made_or_changed_in_place_are_handled_at_once(self):
+        self.watch()
+        self.write("new.yaml", "n\n")
+        self.eventually(lambda: self.t3("echo b >> new.yaml")[0])
+        secrets = self.root / "secrets.yaml"
+        secrets.unlink()
+        secrets.write_text("made in place\n")  # and no change of its mode after that
+        self.eventually(lambda: not self.t3("cat secrets.yaml")[0])
+        os.removexattr(secrets, config_access.ACCESS)
+        secrets.chmod(0o644)
+        self.eventually(lambda: not self.t3("cat secrets.yaml")[0])
+
+    def test_changes_in_folders_are_handled_by_the_next_full_pass(self):
+        often = "config_access.FULL_PASS_SECONDS = 0.2"
+        cannot_watch = "config_access.Changes = lambda root: os.listdir('/none')"
+        for setup in (often, f"{often}\n{cannot_watch}"):
+            with self.subTest(setup):
+                self.state.unlink(missing_ok=True)
+                self.watch(setup=setup)
+                self.write("packages/tmp", "new\n").rename(self.root / "packages/secrets.yaml")
+                self.eventually(lambda: not self.t3("cat packages/secrets.yaml")[0])
+
+    def test_lost_changes_lead_to_a_full_pass(self):
+        with mock.patch.object(config_access.os, "read") as read:
+            read.return_value = config_access.EVENT.pack(-1, config_access.IN_Q_OVERFLOW, 0, 0)
+            changes = config_access.Changes(self.root)
+            self.write("new", "n\n")
+            changes.wait(1)
+        self.assertTrue(changes.lost)
+        passes = []
+
+        class Stop(BaseException):
+            pass
+
+        def run(_, root, names=None):
+            passes.append(names)
+            if len(passes) == 2:
+                raise Stop
+
+        with (
+            mock.patch.object(config_access, "Changes", return_value=changes),
+            mock.patch.object(config_access.Pass, "run", run),
+            self.assertRaises(Stop),
+        ):
+            config_access.watch(self.root, (), self.state)
+        self.assertEqual(passes, [None, None])
+
+    def test_options_count_while_it_runs(self):
+        self.watch("--full", "database")
+        self.assert_t3_can("cat home-assistant_v2.db")
+        self.write("tmp", "new\n").rename(self.root / "home-assistant_v2.db")
+        self.eventually(lambda: self.t3("echo b >> home-assistant_v2.db")[0])
+
+    def test_a_long_full_pass_does_not_delay_protected_files(self):
+        for i in range(300):
+            self.write(f"big/{i}", "")
+        self.check_a_long_pass()
+
+    def test_many_links_do_not_delay_protected_files(self):
+        looks = []
+        for i in range(250):
+            (self.root / str(i)).mkdir()
+            (self.root / str(i) / "secrets.yaml").symlink_to("../secrets.yaml")
+        run = config_access.Pass(look=lambda: looks.append(run.visited))
+        run.run(self.root)
+        self.assertGreaterEqual(looks.count(run.visited), 3)  # after the last visit
+
+    def test_a_large_new_folder_does_not_delay_protected_files(self):
+        run = config_access.Pass.run
+
+        def spy(this, root, names=None):
+            run(this, root, names)
+            if names is None:
+                for i in range(300):
+                    self.write(f"big/{i}", "")
+
+        with mock.patch.object(config_access.Pass, "run", spy):
+            self.check_a_long_pass()
+
+    def check_a_long_pass(self):
+        visit, seen, readable = config_access.Pass.visit, [], []
+        both = "cat secrets.yaml || cat home-assistant_v2.db"
+
+        class Stop(BaseException):
+            pass
+
+        def spy(run, parent, name, *rest):
+            visit(run, parent, name, *rest)
+            if name.isdigit():
+                seen.append(name)
+            if len(seen) == 1:
+                for name in ("secrets.yaml", "home-assistant_v2.db"):
+                    self.write("tmp", "new\n").rename(self.root / name)
+                readable.append(self.t3(both)[0])
+                seen.append("")
+            if len(seen) == 250:
+                readable.append(self.t3(both)[0])
+                raise Stop
+
+        with mock.patch.object(config_access.Pass, "visit", spy), self.assertRaises(Stop):
+            config_access.watch(self.root, (), self.state)
+        self.assertEqual(readable, [True, False])
+
+    def test_changes_during_a_full_pass_are_handled_after_it(self):
+        (self.root / "big").mkdir()
+        for i in range(300):
+            (self.root / "big" / str(i)).touch()
+        slow = (
+            "import time; visit = config_access.Pass.visit\n"
+            "def slow(this, parent, name, *rest):\n"
+            "    visit(this, parent, name, *rest)\n"
+            "    if name == '0': open(sys.argv[3] + '.go', 'w')\n"
+            "    if name.isdigit(): time.sleep(0.002)\n"
+            "config_access.Pass.visit = slow"
+        )
+        watch = threading.Thread(target=self.watch, kwargs={"setup": slow})
+        watch.start()
+        self.eventually(Path(f"{self.state}.go").exists)
+        self.write("tmp", "new\n").rename(self.root / "configuration.yaml")
+        watch.join()
+        self.eventually(lambda: self.t3("echo b >> configuration.yaml")[0])
+
+    def test_a_failed_look_leads_to_a_full_pass(self):
+        run, passes = config_access.Pass.run, []
+
+        class Stop(BaseException):
+            pass
+
+        def spy(this, root, names=None):
+            passes.append(names)
+            self.assertEqual(this.shallow, len(passes) == 2)  # a look must be short
+            if len(passes) == 1:
+                self.write("tmp", "new\n").rename(self.root / "secrets.yaml")
+            elif names is None:
+                raise Stop
+            else:
+                raise OSError("no")
+            run(this, root, names)
+
+        with mock.patch.object(config_access.Pass, "run", spy), self.assertRaises(Stop):
+            config_access.watch(self.root, (), self.state)
+        self.assertIn("secrets.yaml", passes[1])
+        self.assertEqual((passes[0], passes[2:]), (None, [None]))
 
     def test_a_new_folder_is_handled_with_its_contents(self):
         self.watch()

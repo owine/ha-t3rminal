@@ -15,9 +15,14 @@ import struct
 import sys
 import time
 
-T3_UID = 1000
+T3_UID = 61000
 ACCESS = "system.posix_acl_access"
 DEFAULT = "system.posix_acl_default"
+# The options that ever closed an entry, and PRIVATE, with commas. t3 can rename
+# a closed entry, but not write to it, so this tells what it is when its name does
+# not. All must be full to open it, so a false one could only keep it closed.
+RECORD = "user.t3-app.closed"
+PRIVATE = "private"
 
 # Tags of the kernel's ACL format (linux/posix_acl_xattr.h).
 USER_OBJ, USER, GROUP_OBJ, GROUP, MASK, OTHER = 1, 2, 4, 8, 16, 32
@@ -31,8 +36,10 @@ EVENT = struct.Struct("iIII")
 FULL_PASS_SECONDS = 60
 # Without a limit, an agent could stop this program with a very deep folder.
 MAX_DEPTH = 200
+# How many entries may delay a protected one that was just replaced.
+ENTRIES_BETWEEN_LOOKS = 100
 
-DB_SUFFIXES = (".db", ".db-wal", ".db-shm")
+DB_SUFFIXES = (".db", ".db-wal", ".db-shm", ".db-journal")
 KEYS = ("secrets", "storage", "database")
 
 
@@ -78,27 +85,103 @@ def with_t3(acl, perms):
     return sorted([*kept, (MASK, mask, NO_ID)], key=lambda e: (e[0], e[2]))
 
 
+def read_record(fd):
+    try:
+        return set(os.getxattr(fd, RECORD).decode(errors="replace").split(","))
+    except OSError as err:
+        if err.errno == errno.ENODATA:
+            return set()
+        raise
+
+
+def remove_attributes(entry, names):
+    for name in names:
+        try:
+            os.removexattr(entry, name)
+        except OSError as err:
+            if err.errno != errno.ENODATA:
+                raise
+
+
 def is_denied(acl):
     return any(tag == USER and uid == T3_UID and perms == 0 for tag, perms, uid in acl or ())
 
 
-def protected_key(name, top):
-    """Which option governs this name, if any."""
+def protected_keys(name, top):
+    """The option that governs this name, if any, as a set."""
     if name == "secrets.yaml":
-        return "secrets"
+        return {"secrets"}
     if top and name == ".storage":
-        return "storage"
+        return {"storage"}
     if top and name.endswith(DB_SUFFIXES):
-        return "database"
-    return None
+        return {"database"}
+    return set()
+
+
+def t3_can_read(folder, name):
+    """Whether t3 can read what a link leads to, or make itself able to."""
+    target = os.stat(name, dir_fd=folder)
+    if target.st_uid == T3_UID:
+        return True
+    if not (stat.S_ISREG(target.st_mode) or stat.S_ISDIR(target.st_mode)):
+        return False  # /dev/null, say
+    libc, groups = ctypes.CDLL(None), os.getgroups()
+    try:  # look at files as t3, and stay root for all else
+        os.setgroups([])
+        libc.setfsgid(T3_UID)
+        libc.setfsuid(T3_UID)
+        return os.access(name, os.R_OK, dir_fd=folder, effective_ids=True)
+    finally:
+        libc.setfsuid(0)
+        libc.setfsgid(0)
+        os.setgroups(groups)
+
+
+def open_folder(root, path):
+    """Open a folder below the open folder root, following no links."""
+    fd = os.dup(root)
+    for part in path.split("/") if path else ():
+        try:
+            below = os.open(part, os.O_PATH | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=fd)
+        finally:
+            os.close(fd)
+        fd = below
+    return fd
+
+
+def path_of(fd):
+    """The path of an open folder, or None if it is longer than the system can say."""
+    try:
+        return os.readlink(f"/proc/self/fd/{fd}")
+    except OSError:
+        return None
+
+
+said = set()
+
+
+def say(text):
+    """Log this once, and not without end: agents can cause some of it."""
+    if text not in said and len(said) < 100:
+        said.add(text)
+        print(f"config-access: {text}", file=sys.stderr, flush=True)
 
 
 class Pass:
-    """One full pass over a tree. `full` holds the option keys set to full."""
+    """One full pass over a tree. `full` holds the option keys set to full.
 
-    def __init__(self, full=(), dry_run=False):
+    `look` is called every so many entries, so a long pass can be interrupted.
+    `shallow` leaves out what is in folders. `config` says that this is Home
+    Assistant's folder, with .storage and databases directly in it.
+    """
+
+    def __init__(self, full=(), dry_run=False, look=None, shallow=False, config=True):
         self.full = frozenset(full)
         self.dry_run = dry_run
+        self.look = look
+        self.shallow = shallow
+        self.config = config
+        self.visited = 0
         self.counts = dict.fromkeys(
             ("seen", "changed", "protected", "private", "kept_denied", "skipped")
             + ("errors", "exposed"),
@@ -107,16 +190,14 @@ class Pass:
         self.private_paths = []
         self.error_paths = []
         self.exposed_paths = []
+        self.links = []
 
     @staticmethod
     def note(paths, fd, name=""):
         """Keep the first few paths for the report, or the ends of long ones."""
         if len(paths) >= 20:
             return
-        try:
-            path = os.path.join(os.readlink(f"/proc/self/fd/{fd}"), name).rstrip("/")
-        except OSError:  # longer than the system can say
-            path = f"(a very long path)/{name}"
+        path = os.path.join(path_of(fd) or "(a very long path)", name).rstrip("/")
         paths.append(path if len(path) <= 300 else f"...{path[-300:]}")
 
     def run(self, root, names=None):
@@ -125,32 +206,34 @@ class Pass:
         try:
             info = os.fstat(fd)
             self.set_access(fd, info, 7)  # an error on the root itself is the caller's
-            self.children(fd, info.st_dev, None, names=names)
+            self.children(fd, info.st_dev, frozenset(), names=names)
+            self.check_links(fd)
         finally:
             os.close(fd)
 
     def children(self, fd, device, inherited, depth=0, names=None):
         for name in os.listdir(fd) if names is None else names:
+            self.visited += 1
+            if self.look and self.visited % ENTRIES_BETWEEN_LOOKS == 0:
+                self.look()
             try:
                 self.visit(fd, name, device, inherited, depth)
             except FileNotFoundError:
                 continue  # removed since it was listed
             except OSError as err:
                 self.counts["errors"] += 1
-                if not inherited and self.is_closed(protected_key(name, depth == 0)):
+                keys = protected_keys(name, self.config and depth == 0)
+                if keys - self.full and not inherited - self.full:
                     self.counts["exposed"] += 1
                     self.note(self.exposed_paths, fd, name)
                 self.note(self.error_paths, fd, f"{name}: {err.strerror}")
 
-    def is_closed(self, key):
-        """Whether the option for this key says that t3 stays out."""
-        return bool(key) and key not in self.full
-
     def take(self, parent, name):
         """Take a protected entry from t3: a deny does not bind its owner.
 
-        t3 can make the entry refuse to be opened, or an ACL to fit in it, so
-        this uses a handle that needs no opening, and closes the mode as well.
+        t3 can make the entry refuse to be opened, so this uses a handle that
+        needs no opening, and closes the mode as well. The ACLs that t3 made go:
+        they could be too large to add to, or look like a deny from this program.
         """
         self.counts["changed"] += 1
         if self.dry_run:
@@ -159,21 +242,84 @@ class Pass:
         try:
             info = os.fstat(fd)
             if not stat.S_ISLNK(info.st_mode):
-                mode = 0o700 if stat.S_ISDIR(info.st_mode) else 0o600
-                os.chown(f"/proc/self/fd/{fd}", 0, 0)
-                os.chmod(f"/proc/self/fd/{fd}", mode)
+                entry = f"/proc/self/fd/{fd}"
+                os.chown(entry, 0, 0)
+                remove_attributes(entry, (ACCESS, DEFAULT, RECORD))
+                os.chmod(entry, 0o700 if stat.S_ISDIR(info.st_mode) else 0o600)
         finally:
             os.close(fd)
+
+    def remove(self, parent, name):
+        """Remove a link or pipe of t3's, which could remove anything here itself."""
+        self.counts["changed"] += 1
+        if self.dry_run:
+            return
+        try:
+            what = f"the link {name} -> {os.readlink(name, dir_fd=parent)}"
+        except OSError:
+            what = name
+        os.unlink(name, dir_fd=parent)
+        where = path_of(parent) or "a very long path"
+        say(f"removed {what} from {where}, because agents could have read what is written there")
+
+    def refuse(self, parent, name, info, top):
+        """Handle a link or pipe with a protected name: what is written goes elsewhere."""
+        link = stat.S_ISLNK(info.st_mode)
+        folder = path_of(parent)
+        # At the top not even a good one: t3 can change where it leads at any time,
+        # and Home Assistant writes there often.
+        if info.st_uid == T3_UID and (top or not link or not folder):
+            self.remove(parent, name)
+        elif link:
+            if folder:
+                self.links.append(os.path.join(folder, name))
+            else:
+                self.problem(f"(a very long path)/{name}", "cannot check where this link leads")
+
+    def check_links(self, root):
+        """Handle the links that lead to something t3 can read, now that all is closed."""
+        top = path_of(root)
+        for count, path in enumerate(self.links):
+            if self.look and count % ENTRIES_BETWEEN_LOOKS == 0:
+                self.look()
+            folder, name = os.path.split(path)
+            try:
+                parent = open_folder(root, os.path.relpath(folder, top) if folder != top else "")
+            except OSError:
+                continue  # moved since
+            try:
+                t3s = os.stat(name, dir_fd=parent, follow_symlinks=False).st_uid == T3_UID
+                try:
+                    if not t3_can_read(parent, name):
+                        continue
+                except OSError:  # it leads nowhere yet
+                    if not t3s:
+                        continue
+                if t3s:
+                    self.remove(parent, name)
+                else:
+                    self.problem(path, "agents can read what this link leads to")
+            except OSError:
+                continue  # removed since
+            finally:
+                os.close(parent)
+
+    def problem(self, path, text):
+        self.counts["errors"] += 1
+        if len(self.error_paths) < 20:
+            self.error_paths.append(f"{path[-300:]}: {text}")
 
     def visit(self, parent, name, device, inherited, depth):
         flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
         # Look before opening, so devices and pipes are never opened.
         before = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        keys = inherited | protected_keys(name, self.config and depth == 0)
         if not (stat.S_ISREG(before.st_mode) or stat.S_ISDIR(before.st_mode)):
             self.counts["skipped"] += 1
+            if keys - self.full:
+                self.refuse(parent, name, before, depth == 0)
             return
-        key = inherited or protected_key(name, depth == 0)
-        if self.is_closed(key) and before.st_uid == T3_UID:
+        if keys - self.full and before.st_uid == T3_UID:
             self.take(parent, name)
         fd = os.open(name, flags, dir_fd=parent)
         try:
@@ -181,37 +327,76 @@ class Pass:
             is_dir = stat.S_ISDIR(info.st_mode)
             if info.st_dev != device or not (is_dir or stat.S_ISREG(info.st_mode)):
                 self.counts["skipped"] += 1
+                if keys - self.full and not inherited - self.full:
+                    path = os.path.join(path_of(parent) or "(a very long path)", name)
+                    self.problem(path, "this is on another disk, which this app leaves alone")
                 return
             self.counts["seen"] += 1
-            if self.apply(fd, info, is_dir, key) and is_dir:
+            if is_dir:  # only .storage is a folder, so these say nothing about others
+                keys -= {"secrets", "database"} & self.full
+            if self.apply(fd, info, is_dir, keys) and is_dir and not self.shallow:
                 if depth < MAX_DEPTH:
-                    self.children(fd, device, key, depth + 1)
+                    self.children(fd, device, keys, depth + 1)
                 else:
                     self.counts["errors"] += 1
                     self.note(self.error_paths, fd, ": too many folders inside each other")
         finally:
             os.close(fd)
 
-    def apply(self, fd, info, is_dir, key):
+    def apply(self, fd, info, is_dir, keys):
         """Apply the rules to one entry. Returns whether to go into it."""
-        if self.is_closed(key):
+        if closed := keys - self.full:
             self.counts["protected"] += 1
-            try:
-                self.set_access(fd, info, 0)
-            except OSError:  # no room for an ACL: only root, then
-                mode = 0o700 if is_dir else 0o600
-                if stat.S_IMODE(info.st_mode) != mode:  # each change wakes the watcher
-                    os.fchmod(fd, mode)
+            self.close(fd, info, closed)
             return True
-        if not key:
-            if is_denied(read_acl(fd, ACCESS)):  # protected before, under another name
+        if self.stays_closed(fd, info, keys):
+            # Its owner gets in whatever the rules say, so they must go in too.
+            return info.st_uid == T3_UID
+        try:
+            self.set_access(fd, info, 7 if is_dir or info.st_mode & 0o111 else 6)
+        except OSError as err:
+            if not is_dir:
+                raise
+            self.counts["errors"] += 1
+            self.note(self.error_paths, fd, f": {err.strerror}")
+        return True
+
+    def close(self, fd, info, closed):
+        """Keep t3 out, and then, when it can no longer change it, record why."""
+        valid = {*KEYS} if info.st_mode & 0o077 else {*KEYS, PRIVATE}
+        try:
+            self.set_access(fd, info, 0)
+            self.record(fd, closed | read_record(fd) & valid)
+        except OSError as err:
+            if err.errno != errno.ENOSPC or self.dry_run:
+                raise
+            # t3 can fill an entry that it may write to.
+            reasons = closed | read_record(fd) & valid
+            remove_attributes(fd, [n for n in os.listxattr(fd) if n.startswith("user.")])
+            self.set_access(fd, info, 0)
+            self.record(fd, reasons)
+
+    def record(self, fd, reasons):
+        if read_record(fd) != reasons:
+            self.counts["changed"] += 1
+            if not self.dry_run:
+                os.setxattr(fd, RECORD, ",".join(sorted(reasons)).encode())
+
+    def stays_closed(self, fd, info, keys):
+        """Whether t3 stays out of an entry although its name does not say so."""
+        record = read_record(fd)
+        if is_denied(read_acl(fd, ACCESS)):
+            closed_by = record & set(KEYS)
+            # Without a record, only new files in .storage: they inherit the deny.
+            if closed_by - self.full or not (closed_by or "storage" in keys):
                 self.counts["kept_denied"] += 1
-                return False
-            if not info.st_mode & 0o077:
-                self.counts["private"] += 1
-                self.note(self.private_paths, fd)
-                return False
-        self.set_access(fd, info, 7 if is_dir or info.st_mode & 0o111 else 6)
+                return True
+        if info.st_mode & 0o077 or (keys and PRIVATE not in record):
+            return False
+        if info.st_uid != T3_UID:
+            self.counts["private"] += 1
+            self.note(self.private_paths, fd)
+            self.record(fd, record | {PRIVATE})
         return True
 
     def set_access(self, fd, info, perms):
@@ -231,6 +416,9 @@ class Changes:
     """Names of the entries directly inside a folder that changed."""
 
     def __init__(self, root):
+        self.names = set()
+        self.urgent = set()  # the protected ones among them, until someone looks
+        self.lost = False  # some changes, so everything needs a look
         libc = ctypes.CDLL(None, use_errno=True)
         self.fd = libc.inotify_init1(os.O_CLOEXEC)
         mask = IN_ATTRIB | IN_MOVED_TO | IN_CREATE
@@ -238,18 +426,20 @@ class Changes:
             raise OSError(ctypes.get_errno(), "cannot watch for changes")
 
     def wait(self, seconds):
-        """Changed names, an empty set after `seconds`, or None if some were lost."""
+        """Add the names that changed, waiting up to `seconds` for the first."""
         if not select.select([self.fd], [], [], seconds)[0]:
-            return set()
-        data, offset, names = os.read(self.fd, 65536), 0, set()
+            return
+        data, offset = os.read(self.fd, 65536), 0
         while offset < len(data):
             _, mask, _, length = EVENT.unpack_from(data, offset)
             offset += EVENT.size
             if mask & IN_Q_OVERFLOW:
-                return None
-            names.add(os.fsdecode(data[offset : offset + length].rstrip(b"\0")))
+                self.lost = True
+            if name := os.fsdecode(data[offset : offset + length].rstrip(b"\0")):
+                self.names.add(name)
+                if protected_keys(name, True):
+                    self.urgent.add(name)
             offset += length
-        return names - {""}
 
 
 def report(run, seconds):
@@ -263,34 +453,54 @@ def watch(root, full, state):
     After each full pass that worked, its report goes to the file `state`.
     """
     try:
-        wait = Changes(root).wait
+        changes = Changes(root)
     except OSError as err:
         print(f"config-access: only looking every minute: {err}", file=sys.stderr, flush=True)
-        wait = time.sleep
+        changes = None
+
+    def look(seconds=0):
+        """Close changed protected entries, also in the middle of a long pass.
+
+        Only these themselves, which keeps t3 out of what is in them. With more
+        to do here, an agent could keep a pass from ever ending.
+        """
+        changes.wait(seconds)
+        names, changes.urgent = changes.urgent, set()
+        if names:
+            try:
+                Pass(full, shallow=True).run(root, names)
+            except OSError:
+                changes.lost = True  # the next full pass reports it
+
     last_problem = None
     while True:
         start = time.monotonic()
         problem = None
         try:
-            run = Pass(full)
+            run = Pass(full, look=changes and look)
             run.run(root)
             with open(f"{state}.new", "w") as file:
                 json.dump({"at": time.time(), **report(run, time.monotonic() - start)}, file)
             os.replace(f"{state}.new", state)
             if run.error_paths:
-                problem = f"cannot set permissions on {', '.join(run.error_paths)}"
+                problem = f"cannot protect {', '.join(run.error_paths)}"
         except OSError as err:
             problem = f"cannot set permissions on {root}: {err}"
         if problem and problem != last_problem:
             print(f"config-access: {problem}", file=sys.stderr, flush=True)
         last_problem = problem
         while (left := start + FULL_PASS_SECONDS - time.monotonic()) > 0:
-            names = wait(left)
-            if names is None:  # some were lost, or this was only a pause
+            if not changes:
+                time.sleep(left)
                 break
+            look(0 if changes.names else left)
+            if changes.lost:
+                changes.lost = False
+                break
+            names, changes.names = changes.names, set()
             if names:
                 try:
-                    Pass(full).run(root, names)
+                    Pass(full, look=look).run(root, names)
                 except OSError:
                     break  # the full pass reports it
 
@@ -300,11 +510,12 @@ def main(argv=None):
     parser.add_argument("root")
     parser.add_argument("--full", action="append", default=[], choices=KEYS)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--not-config", action="store_true", help="only protect secrets.yaml")
     parser.add_argument("--watch", metavar="STATE", help="keep running; report to this file")
     args = parser.parse_args(argv)
     if args.watch:
         watch(args.root, args.full, args.watch)
-    run = Pass(args.full, args.dry_run)
+    run = Pass(args.full, args.dry_run, config=not args.not_config)
     start = time.monotonic()
     try:
         run.run(args.root)

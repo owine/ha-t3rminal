@@ -11,7 +11,7 @@ trap 'rm -rf "$logs"' EXIT
 suite() {
     local name=$1 result=PASS
     shift
-    docker run --rm -v /work \
+    docker run --rm -v /work --tmpfs /mnt/.storage \
         -v "$PWD/t3rminal/rootfs/usr/lib/t3-app:/usr/lib/t3-app:ro" -v "$PWD/tests:/tests:ro" \
         --entrypoint /usr/bin/env t3rminal:test "$@" >"$logs/$name" 2>&1 || result=FAIL
     echo "$result" >"$logs/$name.result"
