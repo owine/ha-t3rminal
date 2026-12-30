@@ -1,0 +1,74 @@
+name: Debian updates
+
+# Debian packages are not pinned, and only a release installs current ones (see
+# APT_REFRESH in the Dockerfile). This opens an issue when the published image
+# is missing a security fix, and closes it once a release has it.
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+
+# One at a time, so that two runs cannot both open an issue.
+concurrency:
+  group: debian-updates
+
+permissions: {}
+
+env:
+  IMAGE: ghcr.io/owine/ha-t3rminal:latest
+
+jobs:
+  check:
+    # Each architecture on its own machine, as in test.yml.
+    name: Check ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read # checkout
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-26.04
+          - arch: aarch64
+            runner: ubuntu-26.04-arm
+    # Each machine sets only its own.
+    outputs:
+      amd64: ${{ steps.check.outputs.amd64 }}
+      aarch64: ${{ steps.check.outputs.aarch64 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Ask apt in the published image
+        id: check
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          report=$(python3 .github/scripts/debian_updates.py check "$IMAGE")
+          echo "$report"
+          echo "$ARCH=$report" >> "$GITHUB_OUTPUT"
+
+  issue:
+    name: Open, update or close the issue
+    # Runs only when both checks succeeded.
+    needs: check
+    # A light API job, as in release-drafter.yml.
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: read # checkout
+      issues: write # the one issue this workflow keeps
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          AMD64: ${{ needs.check.outputs.amd64 }}
+          AARCH64: ${{ needs.check.outputs.aarch64 }}
+        run: |
+          python3 .github/scripts/debian_updates.py issue "$IMAGE" "amd64=$AMD64" "aarch64=$AARCH64"
