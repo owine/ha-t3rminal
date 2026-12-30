@@ -15,5 +15,5 @@ case "$(uname -m)" in
     aarch64) sha=$other_sha name=$other_name ;;
     *) exit 1 ;;
 esac
-curl -fsSLo "$1" "https://github.com/$repo/releases/download/$tag/${name//\{\}/${tag##*v}}"
+curl -fsSL --retry 5 -o "$1" "https://github.com/$repo/releases/download/$tag/${name//\{\}/${tag##*v}}"
 echo "$sha  $1" | sha256sum -c -
