@@ -1,0 +1,22 @@
+#!/bin/bash
+# Prefix a service's output for the app log and leave out what does not belong.
+#
+# t3: `t3 serve` prints a pairing code at each start, which gives full control.
+# Only T3's log records pass, which start with a time and continue indented, so
+# a code printed in some new form stays out too.
+# ha-mcp: the lines that every successful tool call repeats, and a warning that
+# it cannot offer itself to Home Assistant, which only its own app should do.
+keep=true
+while IFS= read -r line; do
+    case "$1:$line" in
+        t3:'['[0-9][0-9]:[0-9][0-9]:*) keep=true ;;
+        t3:' '* | t3:) ;;
+        t3:*) keep=false ;;
+        ha-mcp:*'HTTP/1.1" 2'[0-9][0-9]* | \
+            ha-mcp:*'"HTTP/1.1 2'[0-9][0-9]' '* | \
+            ha-mcp:*'websocket_client INFO: '* | \
+            ha-mcp:*'Could not announce this server'*) continue ;;
+    esac
+    case "$line" in *pairingUrl* | *'token='*) continue ;; esac
+    if [ "$keep" = true ]; then printf '[%s] %s\n' "$1" "$line"; fi
+done
