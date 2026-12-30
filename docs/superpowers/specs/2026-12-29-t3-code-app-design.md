@@ -1,6 +1,7 @@
 # T3rminal: design
 
-Date: 2026-12-29. Status: approved; trial passed.
+Date: 2026-12-29. Status: approved; trial passed. The first working version has all of this
+except what is marked "third plan".
 
 ## Name
 
@@ -60,6 +61,10 @@ Tested on 2026-12-29 with T3 Code v0.1.18, Codex 0.180.0 and
 | `t3 connect link` stops at an interactive prompt when `cloudflared` is missing | Ship `cloudflared` in the image |
 | Codex refuses a `requirements.toml` that allows only `danger-full-access` | It cannot be used to limit Codex to Full access |
 | `/run/s6/container_environment/SUPERVISOR_TOKEN` is mode 644 in the base image | `init` must lock it down |
+| `t3 serve` prints a pairing code, which gives full control, to its output at every start | A filter keeps it out of the app log |
+| T3 rewrites its `settings.json` in another shape: an MCP server's `url` moves into `transport` | The app recognises its entry in both |
+| Supervisor gives each app a socket that only root may open, and plans to retire the token over TCP. `ha-mcp` prefers the socket | `ha-mcp` does not run as root, so its service hides the socket from it and `config.yaml` asks for the token |
+| Home Assistant shows the sidebar page as a part of itself. When the page ran as `t3`, an agent could stop it and serve its own on that port | The page runs as root and holds its port before T3 starts |
 
 From the Supervisor source (main branch): apps run with `seccomp=unconfined`, and
 ingress refuses non-admins when `panel_admin` is true.
@@ -92,24 +97,26 @@ Supervised by the base image's s6-overlay (`init: false`).
 | `init` (runs once) | root | none | Prepares everything below, then exits |
 | `config-access` | root | none | Applies and maintains file rules |
 | `ha-mcp` | `hamcp` | `127.0.0.1:7682` | Home Assistant tools |
-| `t3` | `t3` (uid 1000) | `127.0.0.1:3773`, or all interfaces when the port is enabled | T3 server |
-| `page` | `t3` | `0.0.0.0:7680` | Sidebar page |
+| `t3` | `t3` (uid 61000) | `127.0.0.1:3773`, or all interfaces when the port is enabled | T3 server |
+| `page` | root; its `t3` commands run as `t3` | `0.0.0.0:7680` | Sidebar page |
 
-Order: `init`, then the first `config-access` pass, then `ha-mcp`, `t3` and `page`.
-If `init` or the first pass over `/config` fails, `t3` does not start, because
+Order: `init`, then `first-pass`, the first pass over `/config`, as a service that runs
+once, then `config-access`, `share-access`, `ha-mcp` and `page`, and `t3` once the page listens. `t3` waits up to a minute for
+`ha-mcp`, because T3 continues its threads at start and an agent that finds no `ha-mcp`
+goes without its tools. If `init` or the first pass over `/config` fails, `t3` does not start, because
 running without the rules would expose secrets. A failed `apt_packages` install only
 warns.
 
 `init` does the work that needs root or the Supervisor token:
 
-1. Reads the options, the host port given to 3773, and the host's LAN address from
-   Supervisor, and writes what each service needs to files in `/run/t3-app`.
+1. Reads the options, the host port given to 3773, and (third plan) the host's LAN address
+   from Supervisor, and writes what each service needs to files in `/run/t3-app`.
 2. Moves the Supervisor token to a file only root can read and removes it from
    `/run/s6/container_environment`. The `ha-mcp` service reads that file as root
    before switching user. No other service receives the token.
 3. Creates `/data` folders with their owners. `/data/ha-mcp` and
-   `/data/ha_mcp_backups` belong to `hamcp` and are closed to `t3`. `/data/t3-app`,
-   `/data/t3` and `/data/home` belong to `t3`.
+   `/data/ha_mcp_backups` belong to `hamcp` and are closed to `t3`. `/data/t3` and
+   `/data/home` belong to `t3`, and `/data/t3-app` to root.
 4. Installs `apt_packages`.
 5. As the `t3` user, writes the `ha-mcp` entry in T3's `settings.json`. Agents control
    that folder, so root must not read or write in it. For the same reason, step 3
@@ -122,25 +129,38 @@ token, an agent could take the secrets out of a backup.
 ## File access: `config-access`
 
 A Python program (standard library only). It makes a full pass over `/config` at
-start and every 60 seconds, and at once when something changes directly inside
-`/config`, where Home Assistant's own rewritten files are. `/share` gets one pass at
-start.
+start and every 60 seconds. When something directly inside `/config` changes, where Home
+Assistant's own rewritten files are, it goes over that entry at once. `/share` gets one
+pass at start, in which only `secrets.yaml` is protected.
+
+What belongs to `t3` counts as made by agents. That is why `t3` has the unusual user ID 61000:
+a `/config` copied from another system can belong to 1000, its first user.
 
 Rules for the `t3` user, in order:
 
 1. **Protected paths** follow their option: `none` gives `---` and `full` treats them
    as rule 4 does. They are `secrets.yaml` at any depth, and at
-   the top of `/config`, `.storage/` with its contents and `*.db`, `*.db-wal` and
-   `*.db-shm`. If `t3` owns one, ownership goes to root first, since an ACL entry
-   does not bind a file's owner.
-2. **A deny is never loosened under another name.** A file or folder that already has
-   a `---` entry but is not at a protected path is left alone, contents included.
+   the top of `/config`, `.storage/` with its contents and `*.db`, `*.db-wal`, `*.db-shm`
+   and `*.db-journal`. If `t3` owns one, it goes to root and its mode is closed first,
+   since an ACL entry does not bind a file's owner.
+2. **A deny is never loosened under another name.** Root notes on each entry it closes
+   which options closed it, in the attribute `user.t3-app.closed`, which `t3` cannot change
+   there. The entry opens only when all of them are `full`, whatever its name is by then.
+   Otherwise renaming `.storage` to `x.db` would open it to an agent that may read
+   databases. Any other file or folder with a `---` entry is left alone.
 3. **Private files stay private.** A file or folder with no group or other
    permissions (such as a 600 SSH key) gets no entry. Adding one would widen its
-   mode bits, and `ssh` rejects such keys. The pass lists the YAML files it left alone
-   for this reason, and private folders, except in hidden folders.
+   mode bits, and `ssh` rejects such keys. It gets the note `private`, so that moving it to
+   a path whose option is `full` does not open it. The pass lists what it left alone for this
+   reason. The page's list (third plan) shows the YAML files and folders among it, except in
+   hidden folders.
 4. **Everything else** gets read and write, plus execute on folders and on files that
    are already executable. Folders get a default ACL so new files inherit it.
+
+A link at a protected path would send what Home Assistant writes there somewhere else. One
+that `t3` made is removed, and the log says so and where it led. In a subfolder it may stay
+if it leads to something closed, as a link to the main `secrets.yaml` does. One that `t3` did
+not make is never touched, but if agents can read what it leads to, the log and the page say so.
 
 How a pass must work, because it runs as root over files an agent controls:
 
@@ -149,16 +169,29 @@ How a pass must work, because it runs as root over files an agent controls:
   swap between check and change cannot redirect it.
 - It handles only regular files and folders, and does not cross mount points. Network
   storage under `/share` therefore keeps its own permissions.
-- It writes only when the ACL differs.
+- It writes only when the ACL or the note differs.
+- It goes into every folder that `t3` owns, whatever its mode or ACL: its owner can, too.
+- During a long pass it looks for changed protected entries at the top every 100 entries
+  and closes them. It goes into them only after the pass, or agents could keep it from ending.
 
-A failure to set ACLs on `/config` is fatal at start. On `/share` it is a warning.
+A failure to set ACLs on `/config`, or to close a protected path, is fatal at start. On `/share` it is a warning.
 
 Limits the docs must state:
 
-- After Home Assistant replaces `secrets.yaml`, it can be readable for a moment, or
-  up to a minute in a subfolder.
+- After Home Assistant or the user replaces a protected file, it is readable for about a
+  millisecond, or up to a minute in a subfolder. An agent that waits for this can catch it.
+- A new private file can be opened by an agent that moves it to a path whose option is
+  `full` within that minute.
+- A copy of a private or protected file that keeps attributes (`cp -a`) keeps its note. After
+  restoring such a copy, agents may stay out although the option is `full`. The docs give the
+  command that removes the note.
 - `none` stops an agent reading a protected file. It does not stop it deleting,
   renaming or replacing one, because it can write to `/config`.
+- An agent that puts its own file in the place of a protected one can keep that file open,
+  and read what is written into it, until the app restarts.
+- An agent that can write to `/config` can add code that Home Assistant runs after its
+  next restart, and that code can read everything. The rules stop agents from reading
+  secrets by themselves; they do not contain a hostile one.
 - The rules change metadata on the user's files, and that stays after uninstall. The
   docs give the command that removes it.
 - They cover file access only, not what an agent can do through `ha-mcp`, which acts
@@ -188,22 +221,25 @@ then work for Codex.
 
 A small Node server with no npm dependencies. `ingress: true`, `panel_admin: true`.
 It accepts connections only from the ingress proxy (`172.30.32.2`), because a
-pairing code gives full control and other apps can reach the port.
+pairing code gives full control and other apps can reach the port. It runs as root, so
+that agents cannot replace it, and treats what `t3` commands print as untrusted. If
+another program ever holds its port, the app stops. The sign-in code comes from a command that
+runs as `t3`, so an agent could swap in its own, and nothing on the page would show it. The docs
+tell the user to link before the first agent works, or while none does that they do not trust.
 
 - **Status:** T3 running or not, T3 Connect state (offline only after
   repeated failed checks), and the T3, Claude and Codex versions.
-- **Files agents cannot open:** the root-only YAML files and folders the last pass left
+- **Files agents cannot open** (third plan): the root-only YAML files and folders the last pass left
   alone, with the command that opens them to agents. The page never changes them.
 - **T3 Connect:** runs `t3 connect link --headless` and shows its sign-in link and
-  code. When that succeeds, the page stops the T3 process and s6 starts it again,
-  because T3 reads a new link only at start. The page can do this because both run as
-  `t3`. It warns first that running threads will pause and resume. Connecting takes
+  code. When that succeeds, the page has s6 restart T3, because T3 reads a new link only
+  at start. It warns first that running threads will pause and resume. Connecting takes
   about 25 seconds, so the page keeps checking for a minute before reporting a problem.
-- **Pair a device:** runs `t3 auth pairing create --base-url <address> --ttl 5m --json`
+- **Pair a device** (third plan): runs `t3 auth pairing create --base-url <address> --ttl 5m --json`
   and shows the link and code. Shown only when the port is enabled. The address is
   `external_url`, or else `http://<host LAN address>:<host port>`. Codes are never
   logged. No QR code in the first version.
-- **Open T3:** links to the same address.
+- **Open T3** (third plan): links to the same address.
 
 State-changing requests are POST and must come from the page's own origin. Every
 command has a timeout, and a failure shows T3's message with a retry button.
@@ -212,7 +248,7 @@ command has a timeout, and a failure shows T3's message with a retry button.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `external_url` | empty | Address of T3 behind a reverse proxy, for the link and pairing. Empty uses the LAN address |
+| `external_url` (third plan) | empty | Address of T3 behind a reverse proxy, for the link and pairing. Empty uses the LAN address |
 | `secrets_yaml_access` | `none` | `none` or `full` |
 | `storage_access` | `none` | same |
 | `database_access` | `none` | same |

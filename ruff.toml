@@ -1,0 +1,5 @@
+line-length = 100
+
+[lint]
+# pycodestyle, pyflakes, import sorting, pyupgrade, bugbear.
+select = ["E", "F", "W", "I", "UP", "B"]

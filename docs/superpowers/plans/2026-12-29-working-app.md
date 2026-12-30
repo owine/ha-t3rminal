@@ -2,6 +2,10 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **Tasks 1 to 7 were carried out on 2026-12-30.** Reviews then changed parts of the code, mostly the
+> file rules, the page's time limits and the user IDs, so the code in this plan is no longer the
+> latest. The repository and the design are. Task 8 is still to do.
+
 **Goal:** A T3rminal app that installs on Home Assistant as a local app, runs T3 Code with Claude Code, Codex and `ha-mcp`, keeps secrets from agents, and links T3 Connect from its sidebar page.
 
 **Architecture:** One Debian image with pinned, checksum-verified tools. s6-overlay runs `init` as root, closes the protected files, opens a small Node page that only Home Assistant can reach, and only then starts T3 as an ordinary user. The rules program and `ha-mcp` run beside it. Tests run in the built image, against a stand-in for Supervisor with the real one's address and kind of socket.
