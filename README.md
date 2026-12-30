@@ -7,12 +7,20 @@ and web apps.
 > **Not affiliated with, endorsed by or maintained by T3 Tools, Inc.** T3 Code and T3
 > Connect are their trademarks. For the official apps, go to [t3.codes](https://t3.codes).
 
-**Status: in development.** There are no releases yet, but you can install it as a local
-app: copy the `t3rminal` folder into Home Assistant's folder for local apps (`local_apps`,
-or `addons` in some file-sharing apps), then find it in the app store. Home Assistant
-builds the image itself. The [design](docs/superpowers/specs/2026-12-29-t3-code-app-design.md)
-and the [results of a trial](docs/superpowers/specs/2026-12-29-trial-results.md) on a real
-Home Assistant are in `docs/`.
+**Status: early.** It works on a real Home Assistant, but it is before 1.0, so expect
+changes. The [design](docs/superpowers/specs/2026-12-29-t3-code-app-design.md) and the
+[test results](docs/superpowers/specs/2026-12-29-trial-results.md) are in `docs/`.
+
+## Install
+
+You need Home Assistant OS on a 64-bit ARM or Intel/AMD machine, and Home Assistant
+2026.12.2 or newer. Read "Before you install" first.
+
+1. [Add this repository to your app store](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fowine%2Fha-t3rminal),
+   or add `https://github.com/owine/ha-t3rminal` there under Repositories.
+2. Install "T3rminal (unofficial)", choose its options and start it.
+3. Open T3rminal from the sidebar and link T3 Connect. Do this before the first agent works.
+4. In a T3 Code app, open the environment "Home Assistant" and sign in to Claude Code or Codex.
 
 ### Before you install
 
@@ -48,6 +56,10 @@ Home Assistant are in `docs/`.
   ```
 
   The first command after `apk` removes all access lists. Home Assistant itself uses none.
+
+To try a change on Home Assistant, copy the `t3rminal` folder into its folder for local apps
+(`local_apps`, or `addons` in some file-sharing apps) and remove the `image` line from
+`config.yaml`. Home Assistant then builds the image itself.
 
 To work on it: `tests/lint.sh`, `tests/run.sh` and `tests/container.sh` need only Docker
 and the linters named in `tests/lint.sh`.

@@ -84,7 +84,7 @@ docker run --rm -v "$PWD:/w" -w /w ghcr.io/renovatebot/renovate:45.60.2 \
 
 Expected: `Config validated successfully`. Then run every `test/*.mjs` as its `CLAUDE.md` describes.
 
-- [ ] **Step 3: Commit, ASK, push and open the pull request.** Title: `feat: add Home Assistant's Debian base image`. The user merges it.
+- [x] **Step 3: Commit, ASK, push and open the pull request.** Title: `feat: add Home Assistant's Debian base image`. The user merges it.
 
 ### Task 2: Fix every download by checksum
 
@@ -837,7 +837,7 @@ Expected: a newer tag with two different checksums. For v0.1.18 they are the one
 
 - [x] **Step 6: Bring the design up to date.** In "Container", "Repository, releases and Renovate" and "Testing", replace what "Decisions" above changes: where Claude Code, Node, uv and `cloudflared` come from, the checksums (now done), no image scan, tests with `apparmor.txt` in CI, and that Renovate never proposes a new Debian release.
 
-- [ ] **Step 7: Commit, ASK, push and open the pull request**
+- [x] **Step 7: Commit, ASK, push and open the pull request**
 
 ```bash
 git add -A
@@ -846,7 +846,7 @@ git commit -m "ci: publish releases, and let Renovate update the programs"
 
 Title: `feat: publish ready-made images`. The title decides the first version: `feat` makes it 0.2.0.
 
-- [ ] **Step 8: Wait for the checks.** `Lint all`, `Test amd64`, `Test aarch64` and `zizmor` must pass. If only the Codex checks fail, the profile is the first suspect: add `sudo dmesg | grep -i apparmor` as a last step with `if: failure()`, and look at what was denied.
+- [x] **Step 8: Wait for the checks.** `Lint all`, `Test amd64`, `Test aarch64` and `zizmor` must pass. If only the Codex checks fail, the profile is the first suspect: add `sudo dmesg | grep -i apparmor` as a last step with `if: failure()`, and look at what was denied.
 
 Do not merge yet: Task 6 comes first.
 
@@ -854,14 +854,14 @@ Do not merge yet: Task 6 comes first.
 
 Settings, not code. **ASK** before this task; the user can say yes to all of it at once.
 
-- [ ] **Step 1: Publish the baseline release**, before `publish.yml` is on `main`. It marks where the first release notes start. The commit is the one that ran on the user's Home Assistant as 0.1.2, and it has no workflows, so nothing is built:
+- [x] **Step 1: Publish the baseline release**, before `publish.yml` is on `main`. It marks where the first release notes start. The commit is the one that ran on the user's Home Assistant as 0.1.2, and it has no workflows, so nothing is built:
 
 ```bash
 gh release create v0.1.2 -R owine/ha-t3rminal --target 5b88c37805b190fdafa285b4c09aab403f848478 \
     --title v0.1.2 --notes "The first version that passed all tests on a real Home Assistant. There is no image for it."
 ```
 
-- [ ] **Step 2: Turn on what Renovate and the release need**
+- [x] **Step 2: Turn on what Renovate and the release need**
 
 ```bash
 r=repos/owine/ha-t3rminal
@@ -873,12 +873,12 @@ gh api $r/environments/release/deployment-branch-policies -f name=main -f type=b
 gh api $r/environments/release/deployment-branch-policies -f name='v*' -f type=tag --silent
 ```
 
-- [ ] **Step 3: The user does this**, because only they can:
+- [x] **Step 3: The user does this**, because only they can:
   1. Give the GitHub App that publishes the Claude app's releases access to `ha-t3rminal`: GitHub → Settings → Applications → Installed GitHub Apps → that app → Configure.
   2. Add its two secrets to the environment `release` of `ha-t3rminal`: `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY`. GitHub never shows a saved secret again, so without a copy of the private key, create another one in the app's settings.
   3. Give the Renovate app access to `ha-t3rminal`, if it does not have access to all repositories.
 
-- [ ] **Step 4: Protect `main` and the release tags** as in the Claude app. This comes before the merge, because Renovate starts with it, and without required checks GitHub could merge its pull requests untested:
+- [x] **Step 4: Protect `main` and the release tags** as in the Claude app. This comes before the merge, because Renovate starts with it, and without required checks GitHub could merge its pull requests untested:
 
 ```bash
 from=repos/owine/claude-terminal-home-assistant/rulesets to=repos/owine/ha-t3rminal/rulesets
@@ -892,19 +892,19 @@ gh api $from/25446926 | jq '{name, target, enforcement, conditions, bypass_actor
 
 Expected: `main protection`, `release tags`, both `active`.
 
-- [ ] **Step 5: ASK, then merge** the pull request of Tasks 2 to 5, by squash. Check that all four checks pass on `main`, and that a draft release `v0.2.0` appears.
+- [x] **Step 5: ASK, then merge** the pull request of Tasks 2 to 5, by squash. Check that all four checks pass on `main`, and that a draft release `v0.2.0` appears.
 
-- [ ] **Step 6: Look at Renovate's first run.** It opens the issue "Dependency Dashboard" within a day. It must list T3 Code, Claude Code, Codex, `gh`, Node, uv, `cloudflared`, `base-debian`, `ha-mcp` and the actions, with no warning. Check in its first pull request for T3 or an agent that both architectures' lines changed.
+- [x] **Step 6: Look at Renovate's first run.** It opens the issue "Dependency Dashboard" within a day. It must list T3 Code, Claude Code, Codex, `gh`, Node, uv, `cloudflared`, `base-debian`, `ha-mcp` and the actions, with no warning. Check in its first pull request for T3 or an agent that both architectures' lines changed.
 
 ### Task 7: The first release
 
-- [ ] **Step 1: ASK the user to publish** the draft `v0.2.0`, or to let you do it. It must be published by a person: a release published by a workflow would start nothing.
+- [x] **Step 1: ASK the user to publish** the draft `v0.2.0`, or to let you do it. It must be published by a person: a release published by a workflow would start nothing.
 
-- [ ] **Step 2: Watch the workflow "Publish".** It builds both images, joins and signs them, then commits `chore: publish 0.2.0 to Home Assistant` to `main`.
+- [x] **Step 2: Watch the workflow "Publish".** It builds both images, joins and signs them, then commits `chore: publish 0.2.0 to Home Assistant` to `main`.
 
-- [ ] **Step 3: The user makes the images public.** GitHub creates a user's packages as private. On github.com/owine?tab=packages, for `ha-t3rminal`, `amd64-ha-t3rminal` and `aarch64-ha-t3rminal`: Package settings → Change visibility → Public.
+- [x] **Step 3: The user makes the images public.** GitHub creates a user's packages as private. On github.com/owine?tab=packages, for `ha-t3rminal`, `amd64-ha-t3rminal` and `aarch64-ha-t3rminal`: Package settings → Change visibility → Public.
 
-- [ ] **Step 4: Check them as a stranger would**
+- [x] **Step 4: Check them as a stranger would**
 
 ```bash
 DOCKER_CONFIG=$(mktemp -d) docker buildx imagetools inspect ghcr.io/owine/ha-t3rminal:0.2.0
@@ -915,7 +915,7 @@ docker run --rm ghcr.io/sigstore/cosign/cosign:v3.0.2 verify ghcr.io/owine/ha-t3
 
 Expected: `linux/amd64` and `linux/arm64`, then `signed`.
 
-- [ ] **Step 5: Offer the image to Home Assistant.** On a branch, in `t3rminal/config.yaml`, below `slug`:
+- [x] **Step 5: Offer the image to Home Assistant.** On a branch, in `t3rminal/config.yaml`, below `slug`:
 
 ```yaml
 image: "ghcr.io/owine/ha-t3rminal"
