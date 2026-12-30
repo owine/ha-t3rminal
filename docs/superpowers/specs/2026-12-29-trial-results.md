@@ -75,3 +75,27 @@ options on `none`, because the user had set them to `full`; `amd64`.
   It still reads `settings.json` beside it.
 - When a socket is closed to it, `curl` says that it could not connect to port 80, not that
   permission was denied.
+
+# Published app
+
+Run on 2026-12-30 on the same machine, with 0.2.0 from this repository in place of the local app.
+
+| Question | Result |
+|---|---|
+| Do the workflows build, sign and publish both images? | Yes, in 10 minutes. A stranger can download them and check the signature |
+| Does the version in `config.yaml` rise only after the images exist? | Yes |
+| Does Home Assistant install the image instead of building it? | Yes, in 36 s |
+| Does it start? | Yes. The first pass took 0.7 s, without errors |
+| Do T3 Connect, Claude Code and Codex work after linking and signing in again? | Yes |
+
+The tests on GitHub's machines now cover amd64 and `apparmor.txt`, Codex's sandbox included.
+
+**Not tested yet:** an update that Home Assistant offers by itself. That needs the next release.
+
+## Found on the way
+
+- AppArmor refuses paths of over 8 KiB. By moving folders into each other, an agent could make one
+  that kept the app from starting. Only GitHub's machines showed it; Docker Desktop has no AppArmor.
+- GitHub once answered a download with 502, so downloads are now tried again.
+- Cancelling a run of a Renovate pull request also switched off its automatic merge.
+- The images were public at once, without a change of their visibility.
