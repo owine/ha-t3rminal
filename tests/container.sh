@@ -110,6 +110,9 @@ default() {
     check "ha-mcp is registered" http://127.0.0.1:7682/mcp \
         "$(as_t3 jq -r '.mcpServers["ha-mcp"] | .url // .transport.url' /data/t3/userdata/settings.json)"
     check "the policy is in force" approval-required "$(as_t3 t3 policy show | grep -o approval-required)"
+    # It would log a warning every few seconds: a container cannot keep the machine awake.
+    check "T3 does not try to keep the machine awake" "keepAwakeWhileAgentsWork = false" \
+        "$(as_t3 t3 policy show | grep -oE 'keepAwakeWhileAgentsWork = [a-z]+')"
     until_ok 30 root test -e /data/t3-app/first-run-done
     check "/config is a project" "already exists" "$(as_t3 t3 project add /config 2>&1 | grep -o 'already exists')"
 

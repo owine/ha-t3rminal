@@ -3,7 +3,8 @@
   "organization": "T3rminal (unofficial Home Assistant app)",
   "supportUrl": "https://github.com/owine/ha-t3rminal",
   "settings": {
-    "defaultRuntimeMode": { "value": "approval-required", "locked": false }
+    "defaultRuntimeMode": { "value": "approval-required", "locked": false },
+    "keepAwakeWhileAgentsWork": { "value": false, "locked": true }
   },
   "limits": {
     "updates": { "mode": "off" }
