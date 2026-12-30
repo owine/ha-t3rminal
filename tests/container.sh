@@ -84,6 +84,8 @@ default() {
     for file in secrets.yaml packages/secrets.yaml .storage/auth home-assistant_v2.db; do
         check "agents cannot read $file" denied "$(as_t3 cat "$file" 2>/dev/null || echo denied)"
     done
+    check "Git works in repositories below /config" /config/packages "$(root git init -q /config/packages &&
+        as_t3 git -C /config/packages rev-parse --show-toplevel)"
     root sh -c 'cd /config && echo "pw: new" >tmp && mv tmp secrets.yaml'
     sleep 1
     check "nor after Home Assistant replaces it" denied "$(as_t3 cat secrets.yaml 2>/dev/null || echo denied)"

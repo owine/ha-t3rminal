@@ -123,8 +123,9 @@ RUN ln -s /opt/t3/t3 /opt/codex/bin/codex /opt/node/bin/{node,npm,npx} /usr/loca
         -o -type f -perm -0002 -o -type d -perm -0002 ! -perm -1000 \) -print -quit)"
 
 COPY rootfs/ /
-# So Git works in /config, which belongs to root, and T3 has a name for this
-# machine other than the container's.
+# So Git works in /config and below, which belong to root, and T3 has a name for
+# this machine other than the container's.
 RUN git config --system --add safe.directory /config; \
+    git config --system --add safe.directory '/config/*'; \
     echo 'PRETTY_HOSTNAME="Home Assistant"' >/etc/machine-info; \
     t3 policy check /etc/t3code/policy.json; rm -rf /root/.cache
