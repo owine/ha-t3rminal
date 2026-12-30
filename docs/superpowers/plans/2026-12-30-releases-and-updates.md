@@ -927,9 +927,9 @@ In `README.md`, replace the paragraph "Status" with how to install it: in Home A
 
 **ASK before each step that touches it.**
 
-- [ ] **Step 1: Say what it costs.** Home Assistant treats the published app as another app. The local one's threads and sign-ins stay behind: the user links T3 Connect and signs in to both agents again. Ask whether any thread there still matters.
-- [ ] **Step 2: Back up the local app and uninstall it**, then remove its folder from `/addons`. Check first that the folder is still the one that was copied there. The two apps must not run together: both would apply their own rules to `/config`.
-- [ ] **Step 3: Install the published app.** The user adds the repository. Set the options as they were, start it, and compare with the local app: state, first pass without errors, private files still closed.
-- [ ] **Step 4: The user links T3 Connect and signs in**, and sends one message to each agent.
+- [x] **Step 1: Say what it costs.** Home Assistant treats the published app as another app. The local one's threads and sign-ins stay behind: the user links T3 Connect and signs in to both agents again. Ask whether any thread there still matters.
+- [x] **Step 2: Back up the local app and uninstall it**, then remove its folder from `/addons`. Check first that the folder is still the one that was copied there. The two apps must not run together: both would apply their own rules to `/config`.
+- [x] **Step 3: Install the published app.** The user adds the repository. Set the options as they were, start it, and compare with the local app: state, first pass without errors, private files still closed.
+- [x] **Step 4: The user links T3 Connect and signs in**, and sends one message to each agent.
 - [ ] **Step 5: See an update arrive.** After the next release, Home Assistant offers it with its changelog. Install it, and check that threads and sign-ins are kept.
-- [ ] **Step 6: Record the results** in `docs/superpowers/specs/2026-12-29-trial-results.md`, without private details. Ask which old backups to delete.
+- [x] **Step 6: Record the results** in `docs/superpowers/specs/2026-12-29-trial-results.md`, without private details. Ask which old backups to delete.
