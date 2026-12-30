@@ -1,11 +1,13 @@
 """Rules tests. They need root and a file system with ACLs: run tests/run.sh."""
 
+import json
 import os
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -15,7 +17,7 @@ import config_access  # noqa: E402
 T3 = {"user": 1000, "group": 1000, "extra_groups": []}
 
 
-class Rules(unittest.TestCase):
+class Tree(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp(dir="/work"))
         self.addCleanup(shutil.rmtree, self.root)
@@ -53,6 +55,27 @@ class Rules(unittest.TestCase):
     def assert_t3_cannot(self, script):
         self.assertFalse(self.t3(script)[0], script)
 
+    def replace_with_files_without_room_for_an_acl(self):
+        """As t3: secrets.yaml and .storage, full of other extended attributes."""
+        self.apply()
+        self.assert_t3_can(
+            "rm secrets.yaml && echo mine > secrets.yaml && mv .storage old && mkdir .storage"
+        )
+        fill = (
+            "import os\nfor name in ('secrets.yaml', '.storage'):\n"
+            "    for kind in ('access', 'default'):\n"
+            "        try: os.removexattr(name, 'system.posix_acl_' + kind)\n"
+            "        except OSError: pass\n"
+            "    os.chmod(name, 0o777)\n"
+            "    for size in (1000, 100, 10, 1):\n"
+            "        try:\n"
+            "            for i in range(99): os.setxattr(name, f'user.{size}.{i}', b'x' * size)\n"
+            "        except OSError: pass\n"
+        )
+        subprocess.run([sys.executable, "-c", fill], cwd=self.root, check=True, **T3)
+
+
+class Rules(Tree):
     def test_ordinary_files_are_editable(self):
         self.assert_t3_cannot("echo b >> configuration.yaml")
         self.apply()
@@ -147,6 +170,54 @@ class Rules(unittest.TestCase):
         os.mkfifo(self.root / "pipe")
         self.assertEqual(self.apply()["skipped"], 1)
 
+    def test_a_file_that_cannot_take_an_acl_is_closed_anyway(self):
+        self.replace_with_files_without_room_for_an_acl()
+        self.apply()
+        self.write("tmp", "new\n").rename(self.root / ".storage/new")
+        self.assert_t3_cannot("cat secrets.yaml")
+        self.assert_t3_cannot("cat .storage/new")
+
+    def test_a_file_held_open_with_a_lease_is_closed_anyway(self):
+        self.apply()
+        self.assert_t3_can("rm secrets.yaml && echo mine > secrets.yaml")
+        hold = (
+            "import fcntl, os, signal, time\nsignal.signal(signal.SIGIO, signal.SIG_IGN)\n"
+            "fd = os.open('secrets.yaml', os.O_RDWR)\n"
+            "fcntl.fcntl(fd, fcntl.F_SETLEASE, fcntl.F_WRLCK)\nprint(flush=True)\ntime.sleep(60)"
+        )
+        holder = subprocess.Popen(
+            [sys.executable, "-c", hold], cwd=self.root, stdout=subprocess.PIPE, **T3
+        )
+        self.addCleanup(holder.communicate)
+        self.addCleanup(holder.kill)
+        holder.stdout.readline()
+        run = config_access.Pass()
+        run.run(self.root)
+        self.assertEqual(run.counts["exposed"], 1)  # the first pass must not call this fine
+        info = (self.root / "secrets.yaml").stat()
+        self.assertEqual((info.st_uid, stat.S_IMODE(info.st_mode)), (0, 0o600))
+
+    def test_very_deep_folders_do_not_stop_the_rules(self):
+        self.apply()
+        self.assert_t3_can("for i in $(seq 1200); do mkdir d && cd -P d || exit 1; done")
+        self.write("tmp", "new\n").rename(self.root / "secrets.yaml")
+        run = config_access.Pass()
+        run.run(self.root)
+        self.assertEqual((run.counts["errors"], run.counts["exposed"]), (1, 0))
+        self.assert_t3_cannot("cat secrets.yaml")
+
+    def test_a_protected_file_in_a_very_deep_folder_does_not_stop_the_app(self):
+        self.apply()
+        self.assert_t3_can(
+            "n=$(printf %0200d 0); for i in $(seq 201); do"
+            " mkdir $n && cd -P $n && echo a > secrets.yaml || exit 1; done"
+        )
+        run = config_access.Pass()
+        run.run(self.root)
+        self.assertEqual((run.counts["errors"], run.counts["exposed"]), (1, 0))
+        self.assertIn("too many folders", run.error_paths[0])
+        self.assertEqual(run.counts["protected"], 6 + 200)
+
     def test_second_pass_changes_nothing(self):
         self.assertGreater(self.apply()["changed"], 0)
         self.assertEqual(self.apply()["changed"], 0)
@@ -154,6 +225,72 @@ class Rules(unittest.TestCase):
     def test_dry_run_changes_nothing(self):
         self.assertGreater(self.apply(dry_run=True)["changed"], 0)
         self.assert_t3_cannot("echo b >> configuration.yaml")
+
+    def test_only_named_entries(self):
+        self.apply()
+        for name in ("secrets.yaml", "home-assistant_v2.db"):
+            self.write("tmp", "new\n").rename(self.root / name)
+        config_access.Pass().run(self.root, ["secrets.yaml", "gone"])
+        self.assert_t3_cannot("cat secrets.yaml")
+        self.assert_t3_can("cat home-assistant_v2.db")
+
+
+class Watch(Tree):
+    """The program that keeps running."""
+
+    def setUp(self):
+        super().setUp()
+        self.state = Path(tempfile.mkdtemp(dir="/work")) / "rules.json"
+        self.addCleanup(shutil.rmtree, self.state.parent)
+
+    def watch(self):
+        program = subprocess.Popen(
+            [sys.executable, config_access.__file__, self.root, "--watch", self.state]
+        )
+        self.addCleanup(program.wait)
+        self.addCleanup(program.terminate)
+        self.eventually(self.state.exists)
+        return program
+
+    def eventually(self, check):
+        deadline = time.monotonic() + 5
+        while not check():
+            self.assertLess(time.monotonic(), deadline, "did not happen")
+            time.sleep(0.01)
+
+    def test_replaced_files_at_the_top_are_handled_at_once(self):
+        self.watch()
+        for name in ("secrets.yaml", "home-assistant_v2.db"):
+            self.write("tmp", "new\n").rename(self.root / name)
+            self.eventually(lambda name=name: not self.t3(f"cat {name}")[0])
+        self.write("tmp", "new\n").rename(self.root / "configuration.yaml")
+        self.eventually(lambda: self.t3("echo b >> configuration.yaml")[0])
+
+    def test_a_new_folder_is_handled_with_its_contents(self):
+        self.watch()
+        outside = Path(tempfile.mkdtemp(dir="/work"))
+        (outside / "secrets.yaml").write_text("pw\n")
+        outside.chmod(0o755)
+        outside.rename(self.root / "restored")
+        self.eventually(lambda: not self.t3("cat restored/secrets.yaml")[0])
+
+    def test_a_file_without_room_for_an_acl_does_not_keep_it_busy(self):
+        self.replace_with_files_without_room_for_an_acl()
+        stat_file = Path(f"/proc/{self.watch().pid}/stat")
+        time.sleep(0.5)
+
+        def ticks():  # processor time used, in hundredths of a second
+            return sum(map(int, stat_file.read_text().rsplit(") ", 1)[1].split()[11:13]))
+
+        before = ticks()
+        time.sleep(1)
+        self.assertLess(ticks() - before, 20)
+
+    def test_state_says_when_the_last_pass_was(self):
+        self.watch()
+        state = json.loads(self.state.read_text())
+        self.assertLess(time.time() - state["at"], 5)
+        self.assertEqual(state["errors"], 0)
 
 
 if __name__ == "__main__":
