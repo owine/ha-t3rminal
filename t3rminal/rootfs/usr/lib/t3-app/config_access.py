@@ -40,6 +40,8 @@ MAX_DEPTH = 200
 ENTRIES_BETWEEN_LOOKS = 100
 
 DB_SUFFIXES = (".db", ".db-wal", ".db-shm", ".db-journal")
+# Only at the top: elsewhere they are mostly parts of programs, like cacert.pem.
+KEY_FILE_SUFFIXES = (".pem", ".key")
 KEYS = ("secrets", "storage", "database")
 
 
@@ -109,7 +111,7 @@ def is_denied(acl):
 
 def protected_keys(name, top):
     """The option that governs this name, if any, as a set."""
-    if name == "secrets.yaml":
+    if name == "secrets.yaml" or (top and name.endswith(KEY_FILE_SUFFIXES)):
         return {"secrets"}
     if top and name == ".storage":
         return {"storage"}
@@ -314,6 +316,9 @@ class Pass:
         # Look before opening, so devices and pipes are never opened.
         before = os.stat(name, dir_fd=parent, follow_symlinks=False)
         keys = inherited | protected_keys(name, self.config and depth == 0)
+        key_file = depth == 0 and name.endswith(KEY_FILE_SUFFIXES)
+        if key_file:
+            keys -= self.full  # full makes it like any other file, so private stays private
         if not (stat.S_ISREG(before.st_mode) or stat.S_ISDIR(before.st_mode)):
             self.counts["skipped"] += 1
             if keys - self.full:
@@ -332,6 +337,8 @@ class Pass:
                     self.problem(path, "this is on another disk, which this app leaves alone")
                 return
             self.counts["seen"] += 1
+            if key_file and keys and not info.st_mode & 0o077:
+                keys |= {PRIVATE}
             if is_dir:  # only .storage is a folder, so these say nothing about others
                 keys -= {"secrets", "database"} & self.full
             if self.apply(fd, info, is_dir, keys) and is_dir and not self.shallow:

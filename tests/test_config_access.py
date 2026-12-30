@@ -134,6 +134,50 @@ class Rules(Tree):
                      ".storage/auth", ".storage/core.config"):
             self.assert_t3_cannot(f"cat {name}")
 
+    def test_key_files_at_the_top_are_closed(self):
+        for name in ("bridge-key.pem", "server.key", "packages/cacert.pem"):
+            self.write(name, "key\n")
+        self.apply()
+        self.assert_t3_cannot("cat bridge-key.pem")
+        self.assert_t3_cannot("cat server.key")
+        self.assert_t3_cannot("mv server.key packages/x.txt && cat packages/x.txt")
+        self.assert_t3_can("cat packages/cacert.pem")  # tools bring files like this
+        self.apply("storage", "database")
+        self.assert_t3_cannot("cat bridge-key.pem")
+        self.apply("secrets")
+        self.assert_t3_can("cat bridge-key.pem")
+
+    def test_private_key_files_stay_private_when_secrets_are_full(self):
+        self.write("new.key", "key\n", 0o600)
+        self.apply("secrets")
+        self.assert_t3_cannot("cat new.key")
+        self.assertEqual((self.root / "new.key").stat().st_mode & 0o777, 0o600)
+        (self.root / "new.key").chmod(0o644)  # its owner opens it
+        self.apply("secrets")
+        self.assert_t3_can("cat new.key")
+        self.write("old.key", "key\n", 0o600)
+        self.apply()
+        self.apply("secrets")
+        self.assert_t3_cannot("cat old.key")
+
+    def test_a_private_key_file_stays_private_under_another_name(self):
+        self.write("old.key", "key\n", 0o600)
+        self.write("keys.pem/id", "key\n").parent.chmod(0o700)
+        self.apply()
+        self.assert_t3_can("rm secrets.yaml && mv old.key secrets.yaml && mv keys.pem x.db")
+        self.apply("secrets", "database")
+        self.assert_t3_cannot("cat secrets.yaml")
+        self.assert_t3_cannot("cat x.db/id")
+        for name in ("secrets.yaml", "x.db"):  # until its owner opens it
+            (self.root / name).chmod(0o755)
+        self.apply("secrets", "database")
+        self.assert_t3_can("cat secrets.yaml x.db/id")
+
+    def test_key_files_in_storage_follow_its_option(self):
+        self.write(".storage/ca.pem", "key\n", 0o600)
+        self.apply("storage")
+        self.assert_t3_can("cat .storage/ca.pem")
+
     def test_full_opens_only_its_own_paths(self):
         self.apply("storage")
         self.assert_t3_can("cat .storage/auth && echo x >> .storage/core.config")

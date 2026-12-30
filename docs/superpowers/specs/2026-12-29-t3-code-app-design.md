@@ -141,7 +141,9 @@ Rules for the `t3` user, in order:
 1. **Protected paths** follow their option: `none` gives `---` and `full` treats them
    as rule 4 does. They are `secrets.yaml` at any depth, and at
    the top of `/config`, `.storage/` with its contents and `*.db`, `*.db-wal`, `*.db-shm`
-   and `*.db-journal`. If `t3` owns one, it goes to root and its mode is closed first,
+   and `*.db-journal`. `*.pem` and `*.key` at the top follow the option of `secrets.yaml`, except
+   that `full` does not open a private one. Elsewhere they are mostly parts of programs, such as
+   `cacert.pem`, and stay open. If `t3` owns one, it goes to root and its mode is closed first,
    since an ACL entry does not bind a file's owner.
 2. **A deny is never loosened under another name.** Root notes on each entry it closes
    which options closed it, in the attribute `user.t3-app.closed`, which `t3` cannot change
@@ -190,7 +192,8 @@ Limits the docs must state:
 - An agent that puts its own file in the place of a protected one can keep that file open,
   and read what is written into it, until the app restarts.
 - An agent that can write to `/config` can add code that Home Assistant runs after its
-  next restart, and that code can read everything. The rules stop agents from reading
+  next restart, or a Git hook that runs when anything uses Git there as root. That code can
+  read everything. The rules stop agents from reading
   secrets by themselves; they do not contain a hostile one.
 - The rules change metadata on the user's files, and that stays after uninstall. The
   docs give the command that removes it.
@@ -211,7 +214,9 @@ then work for Codex.
 - The `page` service adds `/config` as a project with `t3 project add`, once T3 first
   answers, and records that in `/data/t3-app/first-run-done`. It happens once, so
   removing the project in T3 sticks.
-  `/config` is set as a Git `safe.directory`.
+  `/config` and all below it are set as Git `safe.directory`.
+- T3 saves snapshots of a project as commits under `refs/t3` in its own repository. They
+  leave out what Git ignores, so the README asks for `.gitignore` to list private files.
 - `ha-mcp` is registered in `mcpServers` in T3's `settings.json`, by loopback URL,
   before T3 starts. The app only touches its own entry, recognised by content.
   If the file is not valid JSON, the app leaves it alone and logs a warning.

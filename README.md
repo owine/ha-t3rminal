@@ -17,10 +17,20 @@ Home Assistant are in `docs/`.
 ### Before you install
 
 - Agents can read, change and delete everything in `/config` and `/share`, except what the
-  options protect: `secrets.yaml`, `.storage` and databases. Those they cannot read by
-  default, but they can still delete or replace them. Make a backup first.
+  options protect: `secrets.yaml`, `.storage`, databases, and `*.pem` and `*.key` files at the
+  top of `/config`. Those they cannot read by default, but they can still delete or replace
+  them. Make a backup first.
+- Other files with keys or passwords are open to agents unless only their owner has access.
+  To close one, run `chmod 600` on it in the SSH app. Files and folders like that stay closed
+  whatever the options say. That goes for a private `.claude` folder too: Claude Code then
+  says that its settings did not load.
 - The protection stops agents from reading secrets by themselves. It does not contain a
   hostile one: it could add code to `/config` that Home Assistant runs after a restart.
+  If anything runs Git in `/config` as root, such as another terminal app, an agent could
+  also add a Git hook, which runs at the next commit.
+- If `/config` is a Git repository, T3 Code saves snapshots of your files in it, under
+  `refs/t3`. They leave out what `.gitignore` lists, so list `secrets.yaml`, `.storage` and
+  other private files there.
 - With "Home Assistant tools" on, which is the default, agents control Home Assistant as an
   administrator.
 - The app changes permissions on your files, and they stay after you uninstall it. To undo

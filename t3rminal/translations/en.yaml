@@ -3,8 +3,9 @@ configuration:
   secrets_yaml_access:
     name: Access to secrets.yaml
     description: >-
-      Whether agents may read and change secrets.yaml, in any folder. "none"
-      stops reading, but an agent can still delete or replace the file.
+      Whether agents may read and change secrets.yaml, in any folder, and key
+      files (*.pem and *.key) at the top of your configuration folder. "none"
+      stops reading, but an agent can still delete or replace the files.
   storage_access:
     name: Access to .storage
     description: >-
