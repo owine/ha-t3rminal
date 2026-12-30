@@ -83,7 +83,8 @@ COPY --from=claude /usr/local/bin/claude /usr/local/bin/
 COPY --from=cloudflared --chown=0:0 /usr/local/bin/cloudflared /usr/local/bin/
 COPY --from=gh /usr/local/bin/gh /usr/local/bin/
 COPY --from=uv /uv /uvx /usr/local/bin/
-RUN ln -s /opt/t3/t3 /opt/codex/bin/codex /opt/node/bin/{node,npm,npx} /usr/local/bin/; \
+RUN ln -s /opt/t3/t3 /opt/codex/bin/codex /opt/node/bin/node /opt/node/bin/npm \
+        /opt/node/bin/npx /usr/local/bin/; \
     # Not 1000, the first user of most systems: the rules take what belongs to t3
     # for the work of agents, and a copied /config can belong to 1000.
     groupadd --gid 61000 t3; groupadd --gid 61001 hamcp; \
