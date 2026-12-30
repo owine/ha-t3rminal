@@ -19,8 +19,8 @@ RUN release t3.tgz "$T3_AMD64" "$T3_ARM64"; \
     mkdir /opt/t3; tar --no-same-owner -xzf t3.tgz -C /opt/t3 --strip-components=1; /opt/t3/t3 --version
 
 FROM fetch AS claude
-ARG CLAUDE_AMD64="anthropics/claude-code v2.1.352 b7f19fa54bf06e6dd93e8942d0448fe449c58d6cf10b81298a33a30e7074bc2c claude-linux-x64.tar.gz"
-ARG CLAUDE_ARM64="anthropics/claude-code v2.1.352 573af8c6775039b87d4ff9ef66b706f331618d170479ee3e1d13e6bc70678b64 claude-linux-arm64.tar.gz"
+ARG CLAUDE_AMD64="anthropics/claude-code v2.1.357 347e947ec92a9dab9bc8eb950a999985c59fdd600b1abfb410c98ac7947c3cc1 claude-linux-x64.tar.gz"
+ARG CLAUDE_ARM64="anthropics/claude-code v2.1.357 99b955a764bd45c11ab882bfb7f367b5075c4b248726dad13615a08e5aebf630 claude-linux-arm64.tar.gz"
 RUN release claude.tgz "$CLAUDE_AMD64" "$CLAUDE_ARM64"; \
     tar --no-same-owner -xzf claude.tgz -C /usr/local/bin claude; claude --version
 
