@@ -18,7 +18,8 @@ import yaml
 FULL = ("secrets_yaml_access", "storage_access", "database_access")
 CHANGES = {
     "open": {**dict.fromkeys(FULL, "full"), "enable_ha_mcp": False, "apt_packages": ["tree"]},
-    "bad_package": {"apt_packages": ["no-such-package"]},
+    "bad_package": {"apt_packages": ["no-such-package"], "pip_packages": ["six==0.0.0"]},
+    "pip": {"pip_packages": ["cowsay==6.1"]},
 }
 PORTS = {"open": 3773}
 

@@ -107,9 +107,12 @@ Supervised by the base image's s6-overlay (`init: false`).
 Order: `init`, then `first-pass`, the first pass over `/config`, as a service that runs
 once, then `config-access`, `share-access`, `ha-mcp` and `page`, and `t3` once the page listens. `t3` waits up to a minute for
 `ha-mcp`, because T3 continues its threads at start and an agent that finds no `ha-mcp`
-goes without its tools. If `init` or the first pass over `/config` fails, `t3` does not start, because
-running without the rules would expose secrets. A failed `apt_packages` install only
-warns.
+goes without its tools. Then it installs `pip_packages`, as `t3`, into `/data/home/.local`,
+where agents can also add their own with `pip install`. This is not done in `init`: Python
+runs what agents left in that folder, so the page must have its port first. The folder comes
+last in `PATH`, so nothing in it can stand in for another program. If `init` or the first pass over `/config` fails, `t3` does not start, because
+running without the rules would expose secrets. A failed install of `apt_packages`
+or `pip_packages` only warns.
 
 `init` does the work that needs root or the Supervisor token:
 
@@ -265,6 +268,7 @@ command has a timeout, and a failure shows T3's message with a retry button.
 | `database_access` | `none` | same |
 | `enable_ha_mcp` | `true` | Offer Home Assistant tools to agents |
 | `apt_packages` | `[]` | Extra Debian packages installed at each start |
+| `pip_packages` | `[]` | Extra Python packages, installed once and kept |
 
 Network: `3773/tcp`, off by default. When off, T3 listens on loopback only.
 

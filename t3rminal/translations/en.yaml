@@ -24,6 +24,11 @@ configuration:
   apt_packages:
     name: Extra Debian packages
     description: Installed each time the app starts.
+  pip_packages:
+    name: Extra Python packages
+    description: >-
+      Such as "requests" or "pandas==2.3.0". They stay installed, also when you
+      remove them here. Agents can add their own with "pip install".
 network:
   3773/tcp: >-
     T3 Code server. Leave empty unless you want to connect over your own network

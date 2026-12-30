@@ -68,7 +68,8 @@ RUN echo "apt refresh: ${APT_REFRESH:-none}"; \
     # Without this option, a list that cannot be fetched is only a warning.
     apt-get update --error-on=any; apt-get upgrade -y; \
     apt-get install -y --no-install-recommends \
-        ca-certificates curl git jq less libatomic1 openssh-client procps python3 ripgrep unzip; \
+        ca-certificates curl git jq less libatomic1 openssh-client procps python3 python3-pip \
+        python3-venv ripgrep unzip; \
     # Nothing runs the base image's tempio, and its old Go version has known holes.
     rm -rf /var/lib/apt/lists/* /usr/bin/tempio
 

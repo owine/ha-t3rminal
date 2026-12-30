@@ -25,6 +25,7 @@ ha_mcp=off
 if bashio::config.true enable_ha_mcp; then ha_mcp=on; fi
 echo "$ha_mcp" >"$run/ha-mcp"
 packages=$(bashio::config apt_packages)
+bashio::config pip_packages >"$run/pip-packages"
 
 # 2. The base image leaves the token where every user can read it. Only the
 # ha-mcp service may have it.

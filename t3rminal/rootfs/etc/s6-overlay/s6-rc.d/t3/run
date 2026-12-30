@@ -10,9 +10,23 @@ if [ "$(</run/t3-app/ha-mcp)" = on ] && [ ! -e /run/t3-app/t3-started ]; then
     fi
 fi
 
+# As t3, because packages can run code when they are installed. And not earlier than
+# here: Python also runs what agents left in that folder, so the file rules must be in
+# force and the page must have its port. It is in /data, so packages stay, and a start
+# without network does not need them again.
+if [ -s /run/t3-app/pip-packages ] && [ ! -e /run/t3-app/t3-started ]; then
+    mapfile -t names </run/t3-app/pip-packages
+    echo "t3: installing Python packages: ${names[*]}"
+    if ! timeout -k 5 600 s6-setuidgid t3 env HOME=/data/home \
+        python3 -m pip install --user --quiet --disable-pip-version-check -- "${names[@]}"; then
+        echo "t3: could not install all of pip_packages; starting T3 Code without them" >&2
+    fi
+fi
+
 export HOME=/data/home T3CODE_HOME=/data/t3
 export DISABLE_AUTOUPDATER=1 # Claude Code comes with the image
 cd /config || exit 1
 touch /run/t3-app/t3-started
-exec s6-setuidgid t3 t3 serve --host "$(</run/t3-app/t3-host)" --port 3773 \
+# Programs of Python packages come last, so that none can stand in for another.
+exec s6-setuidgid t3 env "PATH=$PATH:/data/home/.local/bin" t3 serve --host "$(</run/t3-app/t3-host)" --port 3773 \
     > >(exec /usr/lib/t3-app/log-filter t3) 2>&1

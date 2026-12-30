@@ -54,6 +54,7 @@ options:
   database_access: none
   enable_ha_mcp: true
   apt_packages: []
+  pip_packages: []
 schema:
   secrets_yaml_access: list(none|full)
   storage_access: list(none|full)
@@ -61,3 +62,5 @@ schema:
   enable_ha_mcp: bool
   apt_packages:
     - match(^[a-z0-9][a-z0-9+.-]+$)
+  pip_packages: # a name, extras and a version, but no option, file or address
+    - match(^[A-Za-z0-9][A-Za-z0-9._-]*(\[[A-Za-z0-9._,-]+\])?([=<>~!]=?=?[A-Za-z0-9.*+!-]+(,[=<>~!]=?=?[A-Za-z0-9.*+!-]+)*)?$)
