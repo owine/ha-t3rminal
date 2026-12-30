@@ -76,10 +76,13 @@ RUN f="uv-$(uname -m)-unknown-linux-gnu.tar.gz"; \
 
 # ha-mcp needs Python 3.14 and trixie has 3.13, so uv brings its own.
 FROM uv AS ha-mcp
-ENV UV_PYTHON_INSTALL_DIR=/opt/ha-mcp/python UV_PYTHON_PREFERENCE=only-managed UV_LINK_MODE=copy
+ENV UV_PYTHON_INSTALL_DIR=/opt/ha-mcp/python UV_PYTHON_PREFERENCE=only-managed UV_LINK_MODE=copy \
+    UV_COMPILE_BYTECODE=1
 COPY ha-mcp/ /opt/ha-mcp/
 WORKDIR /opt/ha-mcp
-RUN uv sync --locked --no-dev --no-editable --no-cache; .venv/bin/python --version
+RUN uv sync --locked --no-dev --no-editable --no-cache; .venv/bin/python --version; \
+    # uv leaves lock files that anyone can write.
+    chmod -R go-w .
 
 FROM ${BUILD_FROM}
 SHELL ["/bin/bash", "-euxo", "pipefail", "-c"]
@@ -94,7 +97,8 @@ LABEL \
 # unique to each release makes this layer install current ones.
 ARG APT_REFRESH=""
 RUN echo "apt refresh: ${APT_REFRESH:-none}"; \
-    apt-get update; apt-get upgrade -y; \
+    # Without this option, a list that cannot be fetched is only a warning.
+    apt-get update --error-on=any; apt-get upgrade -y; \
     apt-get install -y --no-install-recommends \
         ca-certificates curl git jq less libatomic1 openssh-client procps python3 ripgrep unzip; \
     rm -rf /var/lib/apt/lists/*
@@ -110,12 +114,14 @@ COPY --from=uv /usr/local/bin/uv /usr/local/bin/uvx /usr/local/bin/
 RUN ln -s /opt/t3/t3 /opt/codex/bin/codex /opt/node/bin/{node,npm,npx} /usr/local/bin/; \
     useradd --uid 1000 --no-create-home --home-dir /data/home --shell /bin/bash t3; \
     useradd --uid 1001 --no-create-home --home-dir /data/ha-mcp --shell /usr/sbin/nologin hamcp; \
-    # Archives name their maker's user ID, which can be one of these two.
-    test -z "$(find / -xdev \( -uid 1000 -o -uid 1001 \) -print -quit)"
+    # Agents must not be able to change what the image holds. Archives name
+    # their maker's user ID, which can be one of these two.
+    test -z "$(find / -xdev \( -uid 1000 -o -uid 1001 -o -gid 1000 -o -gid 1001 \
+        -o -type f -perm -0002 -o -type d -perm -0002 ! -perm -1000 \) -print -quit)"
 
 COPY rootfs/ /
 # So Git works in /config, which belongs to root, and T3 has a name for this
 # machine other than the container's.
 RUN git config --system --add safe.directory /config; \
     echo 'PRETTY_HOSTNAME="Home Assistant"' >/etc/machine-info; \
-    t3 policy check /etc/t3code/policy.json
+    t3 policy check /etc/t3code/policy.json; rm -rf /root/.cache
