@@ -3,7 +3,8 @@
 # it from the outside and as the t3 user. Needs the network: apt and T3 Connect.
 # Docker Desktop has no AppArmor, so there this says nothing about apparmor.txt.
 # Arguments choose scenarios (the functions below `start`); default: all.
-# shellcheck disable=SC2329 # the scenarios are called by name
+# The scenarios are called by name, and code in single quotes is for a container.
+# shellcheck disable=SC2329,SC2016
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 docker build -q -t t3rminal:test t3rminal >/dev/null || exit 1
@@ -73,7 +74,7 @@ default() {
         "$(ingress "http://$p-$name:3773/" >/dev/null 2>&1 || echo closed)"
 
     # The token and codes
-    # shellcheck disable=SC2016 # [t] keeps the search from finding itself
+    # [t] keeps the search from finding itself.
     local search='grep -rsl "stub-[t]oken" /run /etc /tmp /var /data /config
         cat /proc/*/environ /proc/*/cmdline 2>/dev/null | tr "\0" "\n" | grep "stub-[t]oken"'
     check "t3 cannot find the Supervisor token" "" "$(as_t3 bash -c "$search")"
