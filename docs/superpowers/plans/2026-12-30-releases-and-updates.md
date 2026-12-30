@@ -63,7 +63,7 @@ In the repository `owine/renovate-config`. Read its `CLAUDE.md` first. A merge t
 **Files:**
 - Modify: `home-assistant.json`
 
-- [ ] **Step 1: Add the rule** in `packageRules`, before the one for `home-assistant/builder`:
+- [x] **Step 1: Add the rule** in `packageRules`, before the one for `home-assistant/builder`:
 
 ````json
     {
@@ -75,7 +75,7 @@ In the repository `owine/renovate-config`. Read its `CLAUDE.md` first. A merge t
     },
 ````
 
-- [ ] **Step 2: Check it**
+- [x] **Step 2: Check it**
 
 ```bash
 docker run --rm -v "$PWD:/w" -w /w ghcr.io/renovatebot/renovate:45.60.2 \
@@ -92,7 +92,7 @@ Expected: `Config validated successfully`. Then run every `test/*.mjs` as its `C
 - Create: `t3rminal/build/release` (mode 755)
 - Modify: `t3rminal/Dockerfile`
 
-- [ ] **Step 1: Write the download script**, `t3rminal/build/release`:
+- [x] **Step 1: Write the download script**, `t3rminal/build/release`:
 
 ````bash
 #!/bin/bash
@@ -116,7 +116,7 @@ curl -fsSLo "$1" "https://github.com/$repo/releases/download/$tag/${name//\{\}/$
 echo "$sha  $1" | sha256sum -c -
 ````
 
-- [ ] **Step 2: See it refuse a half-done update**
+- [x] **Step 2: See it refuse a half-done update**
 
 ```bash
 chmod 755 t3rminal/build/release
@@ -125,7 +125,7 @@ t3rminal/build/release x "a/b v1 00 n" "a/b v2 11 n"; echo "exit $?"
 
 Expected: `release: a/b is v1 for amd64 and v2 for arm64`, `exit 1`.
 
-- [ ] **Step 3: Change the Dockerfile.** This diff also has the licenses of Task 3, so do that task's Step 1 before building.
+- [x] **Step 3: Change the Dockerfile.** This diff also has the licenses of Task 3, so do that task's Step 1 before building.
 
 ````diff
 --- a/t3rminal/Dockerfile
@@ -271,14 +271,14 @@ Expected: `release: a/b is v1 for amd64 and v2 for arm64`, `exit 1`.
  # this machine other than the container's.
 ````
 
-- [ ] **Step 4: Lint both:** `hadolint t3rminal/Dockerfile; shellcheck t3rminal/build/release`. Expected: nothing.
+- [x] **Step 4: Lint both:** `hadolint t3rminal/Dockerfile; shellcheck t3rminal/build/release`. Expected: nothing.
 
 ### Task 3: Licenses that travel with the image
 
 **Files:**
 - Create: `t3rminal/licenses/*`
 
-- [ ] **Step 1: Fetch the licenses** at the versions in the Dockerfile. In bash:
+- [x] **Step 1: Fetch the licenses** at the versions in the Dockerfile. In bash:
 
 ```bash
 mkdir -p t3rminal/licenses
@@ -296,7 +296,7 @@ wc -c t3rminal/licenses/*
 
 Expected: no empty file.
 
-- [ ] **Step 2: Write** `t3rminal/licenses/THIRD_PARTY_NOTICES.md`:
+- [x] **Step 2: Write** `t3rminal/licenses/THIRD_PARTY_NOTICES.md`:
 
 ````markdown
 # Third-party notices
@@ -325,7 +325,7 @@ between you and Anthropic, under the terms at
 | Debian packages | Various | `/usr/share/doc/*/copyright` |
 ````
 
-- [ ] **Step 3: Build and test**
+- [x] **Step 3: Build and test**
 
 ```bash
 docker build -t t3rminal:test t3rminal
@@ -335,7 +335,7 @@ docker run --rm --entrypoint ls t3rminal:test /usr/share/licenses/t3rminal /opt/
 
 Expected: no `FAIL`, and every file listed.
 
-- [ ] **Step 4: Check the other architecture's downloads**
+- [x] **Step 4: Check the other architecture's downloads**
 
 ```bash
 for stage in t3 claude codex gh; do docker build -q --platform linux/amd64 --target $stage t3rminal; done
@@ -343,7 +343,7 @@ for stage in t3 claude codex gh; do docker build -q --platform linux/amd64 --tar
 
 Expected: four image IDs. On an amd64 computer, use `linux/arm64`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add -A
@@ -356,7 +356,7 @@ git commit -m "build: fix every download by checksum, and add licenses"
 - Create: `tests/test_config.py`, `t3rminal/CHANGELOG.md`, `.github/workflows/test.yml`, `.github/workflows/zizmor.yml`
 - Modify: `tests/run.sh`, `tests/container.sh`, `tests/lint.sh`, `.yamllint.yml`, `t3rminal/config.yaml`
 
-- [ ] **Step 1: Write the test** `tests/test_config.py`. An update of `ha-mcp` can need a newer Home Assistant than `config.yaml` asks for, and would then merge by itself:
+- [x] **Step 1: Write the test** `tests/test_config.py`. An update of `ha-mcp` can need a newer Home Assistant than `config.yaml` asks for, and would then merge by itself:
 
 ````python
 import re
@@ -388,7 +388,7 @@ if __name__ == "__main__":
     unittest.main()
 ````
 
-- [ ] **Step 2: Run it** with `tests/run.sh`, after this change:
+- [x] **Step 2: Run it** with `tests/run.sh`, after this change:
 
 ````diff
 --- a/tests/run.sh
@@ -413,7 +413,7 @@ if __name__ == "__main__":
 
 Expected: `FAIL config`, because there is no changelog.
 
-- [ ] **Step 3: Add the changelog and raise the version** to the one the baseline release gets in Task 6. `t3rminal/CHANGELOG.md`:
+- [x] **Step 3: Add the changelog and raise the version** to the one the baseline release gets in Task 6. `t3rminal/CHANGELOG.md`:
 
 ````markdown
 # Changelog
@@ -439,7 +439,7 @@ The first version that passed all tests on a real Home Assistant. It was never p
 
 Run `tests/run.sh` again. Expected: `PASS config`.
 
-- [ ] **Step 4: Let the container tests use the app's AppArmor profile**, and take T3's version from the image. With a number written into the test, every update of T3 would fail:
+- [x] **Step 4: Let the container tests use the app's AppArmor profile**, and take T3's version from the image. With a number written into the test, every update of T3 would fail:
 
 ````diff
 --- a/tests/container.sh
@@ -482,7 +482,7 @@ Run `tests/run.sh` again. Expected: `PASS config`.
      until_ok 20 sh -c "docker exec $p-supervisor curl -s $page/api/status | grep -q '\"waiting\"'"
 ````
 
-- [ ] **Step 5: Lint what is new.** `tests/lint.sh` as a whole, then `.yamllint.yml`:
+- [x] **Step 5: Lint what is new.** `tests/lint.sh` as a whole, then `.yamllint.yml`:
 
 ````bash
 #!/usr/bin/env bash
@@ -520,7 +520,7 @@ exit $status
      min-spaces-from-content: 1
 ````
 
-- [ ] **Step 6: Write** `.github/workflows/test.yml`:
+- [x] **Step 6: Write** `.github/workflows/test.yml`:
 
 ````yaml
 name: Test
@@ -594,14 +594,14 @@ jobs:
           APPARMOR_PROFILE: agent_dock
 ````
 
-- [ ] **Step 7: Copy the fleet's zizmor workflow** unchanged:
+- [x] **Step 7: Copy the fleet's zizmor workflow** unchanged:
 
 ```bash
 sibling=https://raw.githubusercontent.com/owine/claude-terminal-home-assistant/670ab0803de61c88c4286547042332f54df32859
 curl -fsSLo .github/workflows/zizmor.yml $sibling/.github/workflows/zizmor.yml
 ```
 
-- [ ] **Step 8: Check everything and commit**
+- [x] **Step 8: Check everything and commit**
 
 ```bash
 tests/lint.sh; npx -y @kjanat/actionlint@1.17.1
@@ -619,7 +619,7 @@ Expected: no findings, no `FAIL`.
 - Create: `.github/workflows/publish.yml`, `.github/workflows/release-drafter.yml`, `.github/release-drafter.yml`, `renovate.json`
 - Modify: `docs/superpowers/specs/2026-12-29-t3-code-app-design.md`
 
-- [ ] **Step 1: Copy the release workflows** from the Claude app, which has used them for many releases. The drafter's last steps list that app's bundled versions and are left out:
+- [x] **Step 1: Copy the release workflows** from the Claude app, which has used them for many releases. The drafter's last steps list that app's bundled versions and are left out:
 
 ```bash
 sibling=https://raw.githubusercontent.com/owine/claude-terminal-home-assistant/670ab0803de61c88c4286547042332f54df32859
@@ -629,7 +629,7 @@ curl -fsSL $sibling/.github/workflows/release-drafter.yml |
 curl -fsSLo .github/workflows/publish.yml $sibling/.github/workflows/publish.yml
 ```
 
-- [ ] **Step 2: Change `publish.yml` for this app**
+- [x] **Step 2: Change `publish.yml` for this app**
 
 ````diff
 --- a/.github/workflows/publish.yml
@@ -733,7 +733,7 @@ curl -fsSLo .github/workflows/publish.yml $sibling/.github/workflows/publish.yml
 -          cache: "false"
 ````
 
-- [ ] **Step 3: Write** `renovate.json`:
+- [x] **Step 3: Write** `renovate.json`:
 
 ````json
 {
@@ -815,7 +815,7 @@ curl -fsSLo .github/workflows/publish.yml $sibling/.github/workflows/publish.yml
 }
 ````
 
-- [ ] **Step 4: Check them**
+- [x] **Step 4: Check them**
 
 ```bash
 docker run --rm -v "$PWD:/w" -w /w ghcr.io/renovatebot/renovate:45.60.2 renovate-config-validator --strict renovate.json
@@ -823,7 +823,7 @@ tests/lint.sh; npx -y @kjanat/actionlint@1.17.1
 GH_TOKEN=$(gh auth token) uvx zizmor --min-severity medium .
 ```
 
-- [ ] **Step 5: See Renovate find an update.** In a copy of the repository outside this folder, with its own `git init` and a commit, set both T3 lines back to the release before and run:
+- [x] **Step 5: See Renovate find an update.** In a copy of the repository outside this folder, with its own `git init` and a commit, set both T3 lines back to the release before and run:
 
 ```bash
 sed -i.bak -e 's/v0.1.18 f0e117[0-9a-f]*/v0.1.17 bf4f5fb427ccc44d980f67884252febc8f34f5902ac07734c1cac2b2b33f332e/' \
@@ -835,7 +835,7 @@ GITHUB_COM_TOKEN=$(gh auth token) docker run --rm -e GITHUB_COM_TOKEN -e LOG_LEV
 
 Expected: a newer tag with two different checksums. For v0.1.18 they are the ones in the Dockerfile. It changes nothing.
 
-- [ ] **Step 6: Bring the design up to date.** In "Container", "Repository, releases and Renovate" and "Testing", replace what "Decisions" above changes: where Claude Code, Node, uv and `cloudflared` come from, the checksums (now done), no image scan, tests with `apparmor.txt` in CI, and that Renovate never proposes a new Debian release.
+- [x] **Step 6: Bring the design up to date.** In "Container", "Repository, releases and Renovate" and "Testing", replace what "Decisions" above changes: where Claude Code, Node, uv and `cloudflared` come from, the checksums (now done), no image scan, tests with `apparmor.txt` in CI, and that Renovate never proposes a new Debian release.
 
 - [ ] **Step 7: Commit, ASK, push and open the pull request**
 
