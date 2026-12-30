@@ -1,8 +1,8 @@
 ---
-name: "T3rminal (unofficial)"
-description: "Run coding agents on your Home Assistant from T3 Code's apps. Not affiliated with T3 Tools."
+name: "T3rminal for Home Assistant"
+description: "Unofficial. Run coding agents on your Home Assistant from T3 Code's apps. Not affiliated with T3 Tools."
 version: "0.2.1"
-slug: "agent_dock" # names the data folder, so it can never change
+slug: "t3rminal" # names the data folder, so it can never change
 image: "ghcr.io/owine/ha-t3rminal"
 init: false # the base image has its own
 arch:
@@ -44,9 +44,9 @@ timeout: 30
 # Stop the app during a backup, so that T3's database is copied whole.
 backup: cold
 backup_exclude: # matched from the right, so each names the data folder
-  - "*_agent_dock/home/.cache"
-  - "*_agent_dock/home/.npm"
-  - "*_agent_dock/t3/caches"
+  - "*_t3rminal/home/.cache"
+  - "*_t3rminal/home/.npm"
+  - "*_t3rminal/t3/caches"
 
 options:
   secrets_yaml_access: none

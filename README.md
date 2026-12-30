@@ -1,4 +1,4 @@
-# T3rminal (unofficial)
+# T3rminal for Home Assistant (unofficial)
 
 An unofficial Home Assistant app that runs a [T3 Code](https://github.com/pingdotgg/t3code)
 server, so you can use coding agents on your Home Assistant from T3 Code's desktop, phone
@@ -18,7 +18,7 @@ You need Home Assistant OS on a 64-bit ARM or Intel/AMD machine, and Home Assist
 
 1. [Add this repository to your app store](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fowine%2Fha-t3rminal),
    or add `https://github.com/owine/ha-t3rminal` there under Repositories.
-2. Install "T3rminal (unofficial)", choose its options and start it.
+2. Install "T3rminal for Home Assistant", choose its options and start it.
 3. Open T3rminal from the sidebar and link T3 Connect. Do this before the first agent works.
 4. In a T3 Code app, open the environment "Home Assistant" and sign in to Claude Code or Codex.
 

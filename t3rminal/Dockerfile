@@ -56,7 +56,7 @@ FROM ${BUILD_FROM}
 SHELL ["/bin/bash", "-euxo", "pipefail", "-c"]
 LABEL \
     io.hass.type="app" \
-    org.opencontainers.image.title="T3rminal (unofficial)" \
+    org.opencontainers.image.title="T3rminal for Home Assistant" \
     org.opencontainers.image.description="Unofficial Home Assistant app that runs a T3 Code server" \
     org.opencontainers.image.source="https://github.com/owine/ha-t3rminal" \
     org.opencontainers.image.licenses="MIT"
