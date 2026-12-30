@@ -119,8 +119,10 @@ warns.
    `/data/home` belong to `t3`, and `/data/t3-app` to root.
 4. Installs `apt_packages`.
 5. As the `t3` user, writes the `ha-mcp` entry in T3's `settings.json`. Agents control
-   that folder, so root must not read or write in it. For the same reason, step 3
-   changes ownership only of the top-level folders it creates, never recursively.
+   that folder, so root must not read or write in it. Step 3 is the exception: it gives
+   each user back the files that are not its own, because Supervisor restores a backup
+   by copying it as root. That is safe there, and only there. No agent runs yet, `find`
+   and `chown -h` follow no links, and hard links cannot cross from `/config` or `/share`.
 
 An agent must not be able to read the token from the environment, `/proc` or
 `/run`; a test checks this. This is also why the `ha` CLI is left out: with the
@@ -274,7 +276,8 @@ Manifest values that matter for security:
 
 Backups are `cold`: Supervisor stops the app while it copies, so T3's SQLite
 database is consistent. T3 resumes active threads after the restart. Caches and
-downloaded tools are excluded.
+downloaded tools are excluded. A backup holds the sign-ins to T3 Connect,
+Claude Code and Codex, because a restore must bring them back.
 
 ## Reverse proxy and the optional sidebar version (docs only)
 

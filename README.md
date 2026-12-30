@@ -33,6 +33,8 @@ Home Assistant are in `docs/`.
   other private files there.
 - With "Home Assistant tools" on, which is the default, agents control Home Assistant as an
   administrator.
+- Backups of the app contain its sign-ins to T3 Connect, Claude Code and Codex. Encrypt those
+  you store elsewhere.
 - The app changes permissions on your files, and they stay after you uninstall it. To undo
   that, uninstall the app and run this in a root shell on Home Assistant, such as the SSH app:
 

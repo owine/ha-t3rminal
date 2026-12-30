@@ -179,6 +179,28 @@ keeps() {
         "$(as_t3 t3 project add /config 2>&1 | grep -o 'Added project')"
 }
 
+# Supervisor restores a backup by copying it as root, so all files change owner.
+restored() {
+    start
+    until_ok 90 root test -e /data/t3-app/first-run-done
+    until_ok 60 root curl -fsS http://127.0.0.1:7682/healthz
+    as_t3 sh -c 'ln -s /config/secrets.yaml /config/.storage /data/home/'
+    local before
+    before=$(as_t3 cat /data/t3/userdata/environment-id)
+    docker stop -t 30 "$p-$name" >/dev/null
+    docker run --rm -v "$p-$name-data:/data" --entrypoint chown t3rminal:test -hR 0:0 /data
+    docker start "$p-$name" >/dev/null
+    until_ok 90 t3_answers
+    until_ok 60 root curl -fsS http://127.0.0.1:7682/healthz
+    check "T3 starts from a restored backup" yes "$(t3_answers >/dev/null && echo yes)"
+    check "with its identity" "$before" "$(as_t3 cat /data/t3/userdata/environment-id)"
+    check "ha-mcp too" 200 "$(root curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7682/healthz)"
+    check "each user has its files back" "" "$(root bash -c 'find /data/t3 /data/home ! -user t3 | head -n 3
+        find /data/ha-mcp /data/ha_mcp_backups ! -user hamcp | head -n 3')"
+    check "but not what links lead to" "root root denied" \
+        "$(root stat -c %U /config/secrets.yaml /config/.storage | xargs) $(as_t3 cat /data/home/secrets.yaml 2>/dev/null || echo denied)"
+}
+
 open() {
     start
     until_ok 120 t3_answers || { echo "FAIL  T3 does not answer"; return; }
@@ -215,7 +237,7 @@ no_rules() {
 cleanup
 mkdir -p "$logs"
 docker network create --subnet 172.30.32.0/23 $p >/dev/null || exit 1
-all="default restarts slow_share takeover keeps open bad_package no_supervisor no_rules"
+all="default restarts slow_share takeover keeps restored open bad_package no_supervisor no_rules"
 docker run --rm -v $p-sockets:/sockets --entrypoint bash t3rminal:test -c "cd /sockets && mkdir $all" || exit 1
 docker run -d --name $p-supervisor --network $p --network-alias supervisor --ip 172.30.32.2 \
     -v $p-sockets:/sockets -v "$PWD:/repo:ro" --entrypoint /opt/ha-mcp/.venv/bin/python \

@@ -33,11 +33,19 @@ rm -f /run/s6/container_environment/{SUPERVISOR,HASSIO}_TOKEN
 unset SUPERVISOR_TOKEN HASSIO_TOKEN
 bashio::cache.flush_all
 
-# 3. Folders. Agents control what is in the t3 ones, so root changes only the
-# folders themselves and never looks inside.
+# 3. Folders. Supervisor restores a backup by copying it as root, so give each
+# user its files back. Agents control what is in the t3 ones, but none runs yet,
+# and find and chown -h follow no links.
 install -d -m 755 -o t3 -g t3 /data/t3 /data/home
 install -d -m 755 -o root -g root /data/t3-app
 install -d -m 700 -o hamcp -g hamcp /data/ha-mcp /data/ha_mcp_backups
+own() {
+    if ! find "${@:2}" -xdev ! -user "$1" -exec chown -h "$1:$1" {} +; then
+        bashio::log.warning "Could not give $1 all of its files back"
+    fi
+}
+own t3 /data/t3 /data/home
+own hamcp /data/ha-mcp /data/ha_mcp_backups
 
 # 4. Extra packages.
 if [ -n "$packages" ]; then
