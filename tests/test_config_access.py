@@ -634,6 +634,216 @@ class Rules(Tree):
         self.assert_t3_can("cat home-assistant_v2.db")
 
 
+class OtherApps(Tree):
+    """The folder with other apps' config folders."""
+
+    def setUp(self):
+        super().setUp()
+        for path in list(self.root.iterdir()):
+            shutil.rmtree(path) if path.is_dir() else path.unlink()
+        self.write("esphome/lamp.yaml", "a: 1\n")
+        self.write("esphome/secrets.yaml", "pw: x\n")
+        self.write("esphome/id", "key\n", 0o600)
+        self.write("esphome/x.db", "db\n")
+        config_access.set_top(self.root, 0)
+
+    def run_once(self, *full):
+        """One round of the program that keeps running."""
+
+        class Stop(BaseException):
+            pass
+
+        with (
+            mock.patch.object(config_access.time, "sleep", side_effect=Stop),
+            self.assertRaises(Stop),
+        ):
+            config_access.watch_other_apps(self.root, full)
+
+    def test_closed_shows_no_names(self):
+        self.assert_t3_cannot(f"ls {self.root}")
+        self.assert_t3_cannot("cat esphome/lamp.yaml")
+
+    def test_closed_leaves_no_mark_on_new_folders(self):
+        self.write("zigbee2mqtt/configuration.yaml", "a: 1\n")
+        self.assertEqual(os.listxattr(self.root / "zigbee2mqtt"), [])
+        self.run_once()
+        self.assert_t3_can("echo b >> zigbee2mqtt/configuration.yaml")
+
+    def test_open_follows_the_rules(self):
+        self.run_once()
+        self.assert_t3_can("ls && echo b >> esphome/lamp.yaml && touch esphome/new.yaml")
+        self.assert_t3_can("cat esphome/x.db")
+        self.assert_t3_cannot("cat esphome/secrets.yaml")
+        self.assert_t3_cannot("cat esphome/id")
+        self.run_once("secrets")
+        self.assert_t3_can("cat esphome/secrets.yaml")
+
+    def test_agents_cannot_replace_an_apps_folder(self):
+        """Home Assistant would mount what a link in its place leads to."""
+        self.run_once()
+        self.assert_t3_cannot("mv esphome moved")
+        self.assert_t3_cannot("mkdir new")
+
+    def test_nothing_is_open_before_the_first_pass_ends(self):
+        seen = []
+        visit = config_access.Pass.visit
+
+        def spy(run, parent, name, *rest):
+            visit(run, parent, name, *rest)
+            seen.append(self.t3(f"ls {self.root}")[0])
+
+        with mock.patch.object(config_access.Pass, "visit", spy):
+            self.run_once()
+        self.assertEqual(set(seen), {False})
+        self.assert_t3_can("ls")
+
+    def test_a_failed_pass_closes_it_until_one_succeeds(self):
+        self.run_once()
+        self.assert_t3_can("ls")
+        visit = config_access.Pass.visit
+
+        def fail(run, parent, name, *rest):
+            if name == "secrets.yaml":
+                raise OSError(5, "broken")
+            visit(run, parent, name, *rest)
+
+        with (
+            mock.patch.object(config_access.Pass, "visit", fail),
+            mock.patch("sys.stderr") as log,
+        ):
+            self.run_once()
+        said = "".join(call.args[0] for call in log.write.call_args_list)
+        self.assertRegex(said, r"is closed to agents: .*/esphome/secrets\.yaml")
+        self.assert_t3_cannot(f"ls {self.root}")
+        self.run_once()
+        self.assert_t3_can("ls")
+
+    def test_a_folder_it_cannot_look_into_closes_it(self):
+        listdir = os.listdir
+
+        def fail(fd):
+            if os.readlink(f"/proc/self/fd/{fd}").endswith("/esphome"):
+                raise OSError(5, "broken")
+            return listdir(fd)
+
+        with mock.patch.object(config_access.os, "listdir", fail):
+            self.run_once()
+        self.assert_t3_cannot(f"ls {self.root}")
+
+    def test_other_problems_are_logged_and_leave_it_open(self):
+        (self.root / "esphome/real.yaml").write_text("pw\n")
+        (self.root / "esphome/secrets.yaml").unlink()
+        (self.root / "esphome/secrets.yaml").symlink_to("real.yaml")
+        with mock.patch("sys.stderr") as log:
+            self.run_once()
+        said = "".join(call.args[0] for call in log.write.call_args_list)
+        self.assertIn("agents can read what this link leads to", said)
+        self.assert_t3_can("ls")
+
+    def test_it_keeps_trying_when_it_can_change_nothing(self):
+        with mock.patch.object(config_access.os, "open", side_effect=OSError(5, "broken")):
+            self.run_once()
+        self.assert_t3_cannot(f"ls {self.root}")
+        self.run_once()
+        self.assert_t3_can("ls")
+
+    def test_folders_closed_to_others_do_not_look_more_open(self):
+        """PostgreSQL, for one, does not start if they do."""
+        self.write("postgres/file", "x\n", 0o640)
+        folder = self.root / "postgres"
+        folder.chmod(0o750)
+        for _ in range(2):
+            self.run_once()
+            self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o750)
+            self.assertEqual(stat.S_IMODE((folder / "file").stat().st_mode), 0o640)
+        self.assert_t3_can("ls postgres && cat postgres/file")
+        self.assert_t3_cannot("touch postgres/new")
+
+    def as_app(self, script):
+        """Run a shell script as an app that has a user of its own."""
+        user = {"user": 1234, "group": 1234, "extra_groups": []}
+        return subprocess.run(["sh", "-c", script], cwd=self.root, **user).returncode == 0
+
+    def app_folder(self, mode):
+        folder = self.root / "app"
+        folder.mkdir()
+        os.chown(folder, 1234, 1234)
+        folder.chmod(mode)
+        return folder
+
+    def test_apps_keep_their_access_to_what_agents_make_or_replace(self):
+        self.app_folder(0o770)
+        self.assertTrue(self.as_app("echo a > app/file && echo a > app/secrets.yaml"))
+        self.run_once()
+        self.assert_t3_can("sed -i s/a/b/ app/file && mkdir app/new && echo c > app/new/file")
+        self.assert_t3_can("rm -f app/secrets.yaml && echo b > app/secrets.yaml")
+        self.run_once()
+        self.assertTrue(self.as_app("echo b >> app/file && echo b >> app/new/file"))
+        self.assertTrue(self.as_app("touch app/new/more && cat app/secrets.yaml"))
+        self.assert_t3_can("echo c >> app/file && echo c >> app/new/file")
+        self.assert_t3_cannot("cat app/secrets.yaml")
+
+    def test_private_files_of_agents_stay_theirs(self):
+        self.run_once()
+        self.assert_t3_can("umask 077 && echo a > esphome/mine")
+        self.run_once()
+        self.assert_t3_can("echo b >> esphome/mine")
+
+    def test_agents_lose_a_secrets_file_in_their_own_folder(self):
+        self.run_once()
+        self.assert_t3_can("umask 077 && mkdir esphome/p && echo a > esphome/p/secrets.yaml")
+        self.run_once()
+        self.assertEqual((self.root / "esphome/p/secrets.yaml").stat().st_uid, 0)
+        self.assert_t3_cannot("cat esphome/p/secrets.yaml")
+
+    def test_nothing_of_an_agent_runs_as_the_apps_user(self):
+        self.app_folder(0o777)
+        self.run_once()
+        self.assert_t3_can("cp /bin/sh app/sh && chmod 6755 app/sh")
+        self.run_once()
+        self.assertEqual((self.root / "app/sh").stat().st_uid, 1234)
+        self.assertEqual((self.root / "app/sh").stat().st_mode & 0o6000, 0)
+
+    def test_what_apps_make_gets_the_mode_they_ask_for(self):
+        """A default ACL would take the place of their umask, and of one they set."""
+        folder = self.app_folder(0o755)
+        self.run_once()
+        self.assertTrue(self.as_app("umask 077 && echo a > app/private && mkdir app/folder"))
+        self.assertEqual(stat.S_IMODE((folder / "private").stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE((folder / "folder").stat().st_mode), 0o700)
+        self.assert_t3_cannot("cat app/private")
+        own = config_access.with_t3(config_access.acl_from_mode(0o755), 7)
+        fd = os.open(folder, os.O_RDONLY)
+        self.addCleanup(os.close, fd)
+        config_access.write_acl(fd, config_access.DEFAULT, own)
+        self.run_once()
+        self.assertEqual(config_access.read_acl(fd, config_access.DEFAULT), own)
+
+    def test_agents_get_what_the_group_has_not_what_the_mask_allows(self):
+        path = self.write("app/file", "x\n", 0o600)
+        fd = os.open(path, os.O_RDONLY)
+        self.addCleanup(os.close, fd)
+        acl = [
+            (config_access.USER_OBJ, 6, config_access.NO_ID),
+            (config_access.USER, 6, 1234),
+            (config_access.GROUP_OBJ, 0, config_access.NO_ID),
+            (config_access.MASK, 6, config_access.NO_ID),
+            (config_access.OTHER, 0, config_access.NO_ID),
+        ]
+        config_access.write_acl(fd, config_access.ACCESS, acl)
+        self.run_once()
+        self.assert_t3_cannot("cat app/file")
+        self.assertEqual(config_access.read_acl(fd, config_access.ACCESS), acl)
+
+    def test_the_command_closes_it_and_says_if_it_could_not(self):
+        self.run_once()
+        program = [sys.executable, config_access.__file__, "--close"]
+        self.assertEqual(subprocess.run([*program, self.root]).returncode, 0)
+        self.assert_t3_cannot(f"ls {self.root}")
+        done = subprocess.run([*program, self.root / "none"], capture_output=True)
+        self.assertEqual(done.returncode, 1)
+
+
 class Watch(Tree):
     """The program that keeps running."""
 
