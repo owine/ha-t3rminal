@@ -268,6 +268,7 @@ command has a timeout, and a failure shows T3's message with a retry button.
 | `secrets_yaml_access` | `none` | `none` or `full` |
 | `storage_access` | `none` | same |
 | `database_access` | `none` | same |
+| `app_configs_access` | `none` | Other apps' folders in `/app_configs`, see [More access](2026-12-30-more-access-design.md) |
 | `enable_ha_mcp` | `true` | Offer Home Assistant tools to agents |
 | `apt_packages` | `[]` | Extra Debian packages installed at each start |
 | `pip_packages` | `[]` | Extra Python packages, installed once and kept |
@@ -278,7 +279,7 @@ Manifest values that matter for security:
 
 | Key | Value | Why |
 |---|---|---|
-| `map` | `homeassistant_config` at `/config`, and `share`, both writable | Nothing else is needed |
+| `map` | `homeassistant_config` at `/config`, `share`, and `all_app_configs` at `/app_configs`, all writable | The last one is closed to agents unless `app_configs_access` is `full` |
 | `hassio_api`, `hassio_role` | `true`, `manager` | `ha-mcp`'s app tools, as in the Claude app |
 | `homeassistant_api` | `true` | `ha-mcp` |
 | `docker_api`, `privileged`, `host_network` | not set | Not needed |

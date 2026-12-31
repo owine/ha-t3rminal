@@ -32,6 +32,16 @@ You need Home Assistant OS on a 64-bit ARM or Intel/AMD machine, and Home Assist
   To close one, run `chmod 600` on it in the SSH app. Files and folders like that stay closed
   whatever the options say. That goes for a private `.claude` folder too: Claude Code then
   says that its settings did not load.
+- "Access to other apps' folders" is off by default. When on, agents can read and change the
+  configuration folders of all your other apps, in `/app_configs`. Many hold passwords under
+  names the app does not know; only `secrets.yaml` and files with access for their owner alone
+  stay closed. Agents can also change what those apps do. T3 opens the folder a moment after the
+  start, when everything in it has been checked. To work in it, add `/app_configs` or a folder
+  below it as a project in T3 Code.
+- For that access, files in those folders get an access list, and look writable for their group
+  (`rw-rw-r--` instead of `rw-r--r--`). No other user gains anything by that, but a program that
+  insists on strict permissions may complain. If an app has trouble after you turned this on,
+  turn it off and use the clean-up commands below.
 - The protection stops agents from reading secrets by themselves. It does not contain a
   hostile one: it could add code to `/config` that Home Assistant runs after a restart.
   If anything runs Git in `/config` as root, such as another terminal app, an agent could
@@ -42,7 +52,8 @@ You need Home Assistant OS on a 64-bit ARM or Intel/AMD machine, and Home Assist
 - With "Home Assistant tools" on, which is the default, agents control Home Assistant as an
   administrator. These tools ([ha-mcp](https://github.com/homeassistant-ai/ha-mcp)) trust
   whoever uses them, so while they are on, the file options are no firm barrier. Turn them
-  off if you do not trust what your agents work on.
+  off if you do not trust what your agents work on. They can also restore an old backup of this
+  app, which brings back the options it had then.
 - Backups of the app contain its sign-ins to T3 Connect, Claude Code and Codex. Encrypt those
   you store elsewhere.
 - Packages in `pip_packages`, and those that agents add with `pip install`, are kept in the
@@ -62,6 +73,17 @@ You need Home Assistant OS on a 64-bit ARM or Intel/AMD machine, and Home Assist
   ```
 
   The first command after `apk` removes all access lists. Home Assistant itself uses none.
+
+  Then the other apps' folders. These commands remove only this app's entries, because other apps
+  may have access lists of their own. If this app is still installed, stop it first, because they
+  also open the folder that it keeps closed. It closes the folder again when it starts:
+
+  ```sh
+  find /addon_configs ! -type l ! -perm /077 -exec setfacl -n -x u:61000 {} +
+  find /addon_configs ! -type l -perm /077 -exec setfacl -x u:61000 {} +
+  find /addon_configs ! -type l -exec setfattr -x user.t3-app.closed {} + 2>/dev/null
+  find /addon_configs -user 61000 -exec chown -h root:root {} +
+  ```
 
 To try a change on Home Assistant, copy the `t3rminal` folder into its folder for local apps
 (`local_apps`, or `addons` in some file-sharing apps) and remove the `image` line from
