@@ -132,6 +132,32 @@ default() {
         "$(ingress "$page/api/status" | jq -r '.link.url // "" | split("?")[0]')"
 }
 
+# T3 downloads Chrome (130 MB) when it opens the first page. Any thread ID will do.
+browser() {
+    start
+    until_ok 90 t3_answers || { echo "FAIL  T3 does not answer"; return; }
+    as_t3 python3 -c 'if True:
+        import http.server
+        class Page(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                open("/data/home/visits", "a").write(self.path + " " + self.headers["User-Agent"] + "\n")
+        http.server.HTTPServer(("127.0.0.1", 8098), Page).serve_forever()' >/dev/null 2>&1 &
+    until_ok 10 root curl -fsS http://127.0.0.1:8098/ready
+    as_t3 env T3CODE_THREAD_ID=00000000-0000-4000-8000-000000000001 t3 browser open http://127.0.0.1:8098/page
+    until_ok 120 as_t3 grep -q '^/page .*Chrome/' /data/home/visits
+    check "T3's browser opens a page" yes "$(as_t3 grep -q '^/page .*Chrome/' /data/home/visits && echo yes)"
+    # [t] keeps the search from finding itself.
+    check "in Chrome's sandbox" "2 own" "$(root bash -c 'for pid in $(pgrep -f "[t]ype=renderer"); do
+        echo "$(sed -n "s/^Seccomp:\t//p" "/proc/$pid/status")" \
+            "$([ "$(readlink "/proc/$pid/ns/user")" = "$(readlink /proc/1/ns/user)" ] && echo shared || echo own)"
+        done | sort -u')"
+    check "as the agents' user" t3 "$(root bash -c 'ps -o user= -p "$(pgrep -d , -f "[c]hrome-headless-shell")" | sort -u')"
+    check "it has fonts for text and emoji" "DejaVuSans.ttf NotoColorEmoji.ttf" \
+        "$(as_t3 sh -c 'fc-match -f "%{file} " sans-serif; fc-match -f "%{file}" emoji' | sed 's#[^ ]*/##g')"
+}
+
 new_t3() { [ "$(t3_pid)" -gt 0 ] && [ "$(t3_pid)" != "$1" ]; }
 restarts() {
     start
@@ -277,7 +303,7 @@ no_rules() {
 cleanup
 mkdir -p "$logs"
 docker network create --subnet 172.30.32.0/23 $p >/dev/null || exit 1
-all="default restarts slow_share takeover keeps restored open pip bad_package no_supervisor no_rules"
+all="default browser restarts slow_share takeover keeps restored open pip bad_package no_supervisor no_rules"
 docker run --rm -v $p-sockets:/sockets --entrypoint bash t3rminal:test -c "cd /sockets && mkdir $all" || exit 1
 docker run -d --name $p-supervisor --network $p --network-alias supervisor --ip 172.30.32.2 \
     -v $p-sockets:/sockets -v "$PWD:/repo:ro" --entrypoint /opt/ha-mcp/.venv/bin/python \

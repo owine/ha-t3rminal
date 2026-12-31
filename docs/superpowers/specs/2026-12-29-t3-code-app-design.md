@@ -38,8 +38,8 @@ terminal, file browser and attachments.
 
 ### Not in the first version
 
-T3's built-in browser and HTML renders (Chromium), Docker access, a file sidebar,
-access to other apps' config folders, the `ha` CLI, and the T3 UI through ingress.
+Docker access, a file sidebar, access to other apps' config folders, the `ha` CLI, and
+the T3 UI through ingress.
 
 ## Facts this rests on
 
@@ -67,6 +67,8 @@ Tested on 2026-12-29 with T3 Code v0.1.18, Codex 0.180.0 and
 | T3 rewrites its `settings.json` in another shape: an MCP server's `url` moves into `transport` | The app recognises its entry in both |
 | Supervisor gives each app a socket that only root may open, and plans to retire the token over TCP. `ha-mcp` prefers the socket | `ha-mcp` does not run as root, so its service hides the socket from it and `config.yaml` asks for the token |
 | Home Assistant shows the sidebar page as a part of itself. When the page ran as `t3`, an agent could stop it and serve its own on that port | The page runs as root and holds its port before T3 starts |
+| T3 downloads Chrome at first use, in a version and with a checksum fixed in its source | The image holds only the libraries and fonts |
+| T3 allows pages in its browser to connect to the machine they run on, and `ha-mcp` takes any host name | `ha-mcp`'s guard against foreign host names and origins is on |
 
 From the Supervisor source (main branch): apps run with `seccomp=unconfined`, and
 ingress refuses non-admins when `panel_admin` is true.
@@ -327,7 +329,7 @@ app's is: what a scan finds is inside bundled programs, which only their makers 
   `chmod`, renaming a protected file or folder, links to files outside `/config`,
   protected files owned by `t3`, and changing an option from `full` back to `none`.
 - **Container, both architectures, on every PR:** starts against the stub
-  Supervisor; T3 answers; a pairing link has the
+  Supervisor; T3 answers; T3's browser opens a page, in Chrome's sandbox; a pairing link has the
   right address; `t3 connect link --headless` gets past the `cloudflared` check; `ha-mcp` is registered; T3 is not root;
   the `t3` user can edit `configuration.yaml`, cannot read protected paths and
   cannot read the Supervisor token; state survives a restart, and
