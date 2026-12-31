@@ -56,12 +56,14 @@ start() {
         cd /config; mkdir .storage packages
         echo "a: 1" >configuration.yaml; echo db >home-assistant_v2.db
         echo "pw: x" | tee secrets.yaml >packages/secrets.yaml; echo token >.storage/auth'
+    docker run --rm -v "$p-$name-apps:/apps" --entrypoint bash t3rminal:test -c '
+        mkdir /apps/esphome; echo "a: 1" >/apps/esphome/lamp.yaml; echo "pw: x" >/apps/esphome/secrets.yaml'
     docker run -d --name "$p-$name" --network "$p" "${security[@]}" \
         -e SUPERVISOR_TOKEN=stub-token -e HASSIO_TOKEN=stub-token \
         -e SUPERVISOR_SOCKET=/run/supervisor/api/supervisor.sock \
         --mount "type=volume,src=$p-sockets,dst=/run/supervisor/api,volume-subpath=$name" \
         -v "$p-$name-config:/config:${1:-rw}" -v "$p-$name-data:/data" \
-        -v "$p-$name-share:/share" "${@:2}" t3rminal:test >/dev/null
+        -v "$p-$name-share:/share" -v "$p-$name-apps:/app_configs:${apps:-rw}" "${@:2}" t3rminal:test >/dev/null
 }
 
 default() {
@@ -91,6 +93,7 @@ default() {
     for file in secrets.yaml packages/secrets.yaml .storage/auth home-assistant_v2.db; do
         check "agents cannot read $file" denied "$(as_t3 cat "$file" 2>/dev/null || echo denied)"
     done
+    check "agents cannot see other apps' folders" denied "$(as_t3 ls /app_configs 2>/dev/null || echo denied)"
     check "Git works in repositories below /config" /config/packages "$(root git init -q /config/packages &&
         as_t3 git -C /config/packages rev-parse --show-toplevel)"
     root sh -c 'cd /config && echo "pw: new" >tmp && mv tmp secrets.yaml'
@@ -255,6 +258,31 @@ open() {
     check "the extra package is there" /usr/bin/tree "$(root which tree)"
 }
 
+other_apps() {
+    start
+    until_ok 90 t3_answers
+    until_ok 20 as_t3 ls /app_configs
+    check "agents can change other apps' files" ok "$(as_t3 sh -c 'echo b >>/app_configs/esphome/lamp.yaml && echo ok')"
+    check "but not read their secrets.yaml" denied "$(as_t3 cat /app_configs/esphome/secrets.yaml 2>/dev/null || echo denied)"
+    check "nor replace their folders" denied "$(as_t3 mv /app_configs/esphome /app_configs/x 2>/dev/null || echo denied)"
+    # Watches as t3 for the moment in which the folder is closed again.
+    as_t3 timeout 20 python3 -c 'if True:
+        import os, time
+        try:
+            while os.listdir("/app_configs"):
+                time.sleep(0.001)
+        except PermissionError:
+            print("closed")' >"$logs/closed" &
+    local watching=$!
+    sleep 1
+    root pkill -KILL -f 'config_access.py /app_configs'
+    root sh -c 'rm /app_configs/esphome/secrets.yaml; echo "pw: new" >/app_configs/esphome/secrets.yaml'
+    wait "$watching"
+    check "the folder closes when the rules start again" closed "$(cat "$logs/closed")"
+    check "and opens without the new secrets.yaml" yes "$(until_ok 20 as_t3 sh -c \
+        'ls /app_configs && ! cat /app_configs/esphome/secrets.yaml' && echo yes)"
+}
+
 pip() {
     start
     until_ok 120 t3_answers || { echo "FAIL  T3 does not answer"; return; }
@@ -296,16 +324,18 @@ no_supervisor() {
 }
 
 no_rules() {
-    start ro
+    start "${1:-ro}"
     until_ok 30 stopped
     check "the app stops" false "$(running)"
     check "and T3 never ran" 0 "$(docker logs "$p-$name" 2>&1 | grep -c 'service t3: starting')"
 }
 
+no_app_rules() { apps=ro no_rules rw; }
+
 cleanup
 mkdir -p "$logs"
 docker network create --subnet 172.30.32.0/23 $p >/dev/null || exit 1
-all="default browser restarts slow_share takeover keeps restored open pip bad_package no_supervisor no_rules"
+all="default browser restarts slow_share takeover keeps restored open other_apps pip bad_package no_supervisor no_rules no_app_rules"
 docker run --rm -v $p-sockets:/sockets --entrypoint bash t3rminal:test -c "cd /sockets && mkdir $all" || exit 1
 docker run -d --name $p-supervisor --network $p --network-alias supervisor --ip 172.30.32.2 \
     -v $p-sockets:/sockets -v "$PWD:/repo:ro" --entrypoint /opt/ha-mcp/.venv/bin/python \

@@ -1,0 +1,7 @@
+#!/bin/bash
+if [ "$(</run/t3-app/app-configs-access)" != full ]; then exec sleep infinity; fi
+mapfile -t args </run/t3-app/access-args
+rules=(python3 -I /usr/lib/t3-app/config_access.py /app_configs)
+# It may be open still, if this service ended by itself.
+"${rules[@]}" --close || exit 1
+exec "${rules[@]}" "${args[@]}" --other-apps

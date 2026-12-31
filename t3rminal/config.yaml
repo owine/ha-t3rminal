@@ -28,6 +28,10 @@ map:
     path: /config
   - type: share
     read_only: false
+  # Always there, because no option can change this. The rules keep agents out.
+  - type: all_app_configs
+    read_only: false
+    path: /app_configs
 
 # For ha-mcp. No other process gets the token.
 hassio_api: true
@@ -53,6 +57,7 @@ options:
   secrets_yaml_access: none
   storage_access: none
   database_access: none
+  app_configs_access: none
   enable_ha_mcp: true
   apt_packages: []
   pip_packages: []
@@ -60,6 +65,7 @@ schema:
   secrets_yaml_access: list(none|full)
   storage_access: list(none|full)
   database_access: list(none|full)
+  app_configs_access: list(none|full)
   enable_ha_mcp: bool
   apt_packages:
     - match(^[a-z0-9][a-z0-9+.-]+$)

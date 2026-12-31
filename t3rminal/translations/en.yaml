@@ -16,6 +16,13 @@ configuration:
     description: >-
       Whether agents may read and change the database files (*.db) at the top of
       your configuration folder, such as the recorder's history.
+  app_configs_access:
+    name: Access to other apps' folders
+    description: >-
+      Whether agents may read and change the configuration folders of all your
+      other apps, in /app_configs. These often hold passwords and tokens that
+      the options above do not cover, apart from secrets.yaml. Agents can also
+      change what those apps do.
   enable_ha_mcp:
     name: Home Assistant tools
     description: >-

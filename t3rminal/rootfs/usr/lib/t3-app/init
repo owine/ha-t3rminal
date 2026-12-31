@@ -15,6 +15,11 @@ for key in secrets:secrets_yaml_access storage:storage_access database:database_
         bashio::log.warning "Agents can read and change what ${key#*:} protects"
     fi
 done
+app_configs=$(bashio::config app_configs_access none)
+echo "$app_configs" >"$run/app-configs-access"
+if [ "$app_configs" = full ]; then
+    bashio::log.warning "Agents can read and change other apps' configuration folders"
+fi
 port=$(bashio::app.port 3773)
 if bashio::var.has_value "$port"; then
     echo 0.0.0.0 >"$run/t3-host"
