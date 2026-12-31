@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0](https://github.com/owine/ha-t3rminal/compare/v0.3.0...v0.4.0) (2026-12-31)
+
+**1 feature · 1 bug fix**
+
+### ✨ Features
+
+- support T3's built-in browser ([#26](https://github.com/owine/ha-t3rminal/issues/26))
+
+### 🐛 Bug Fixes
+
+- keep websites away from ha-mcp ([#25](https://github.com/owine/ha-t3rminal/issues/25))
+
 ## [0.3.0](https://github.com/owine/ha-t3rminal/compare/v0.2.1...v0.3.0) (2026-12-31)
 
 **Coming from 0.2.1 or older?** The app has a new slug, so Home Assistant treats it as a new app and will not offer this version as an update. Install "T3rminal for Home Assistant", set your options again, and uninstall the old app. The new app starts without your threads and sign-ins.
