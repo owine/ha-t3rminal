@@ -118,3 +118,24 @@ Assistant that is a new app with an empty data folder.
 - Supervisor writes the inner file of a backup as `<slug>.tar.gz`, without `./`, but `./backup.json` with it.
 - While both apps are installed, only one may run: they share the T3 Connect identity. The old one
   needs `boot: manual` and no watchdog until it is uninstalled.
+
+# T3's browser
+
+Run on 2026-12-30 with 0.4.0, installed as an update over 0.3.0.
+
+| Question | Result |
+|---|---|
+| Do agents get a page? | Yes. Claude Code and Codex each opened `https://example.com` and described it, in 13 s and 15 s with the next answer |
+| Does Chrome's sandbox start on Home Assistant OS? | Yes, going by T3: it starts Chrome with the sandbox or not at all, and the app does not switch that off. The processes were not looked at there; the container test does that |
+| Does `ha-mcp`'s guard let T3 through? | Yes. Both read `sun.sun` with the Home Assistant tools |
+| What does it need? | 870 MB of memory with two tabs open and both agents loaded, 430 MB after the start |
+| Is Chrome left out of backups? | Yes. The app's backup went from 360 to 233 MB. The browser's profiles are in it |
+| How long was the app away? | Under a minute. T3 Connect was back 29 s after T3 started |
+
+## Found on the way
+
+- T3 had already downloaded Chrome under 0.3.0, where it could not start without its libraries. The
+  old backup held it. So the download itself was only tested in containers.
+- A backup of the app stops it for some seconds (`backup: cold`), so agents must be idle for that too.
+- The test for the time the app needs to stop failed once on GitHub. Its limit measured the machine;
+  now it is the 20 s after which the app kills T3.
