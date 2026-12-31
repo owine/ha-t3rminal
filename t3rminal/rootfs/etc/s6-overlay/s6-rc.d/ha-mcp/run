@@ -12,6 +12,9 @@ export HOMEASSISTANT_URL=http://supervisor/core
 # Loopback only: whoever reaches this port controls Home Assistant.
 export MCP_HOST=127.0.0.1 MCP_PORT=7682 MCP_SECRET_PATH=/mcp MCP_HEALTHZ=true
 export HOME=/data/ha-mcp HA_MCP_CONFIG_DIR=/data/ha-mcp
+# ha-mcp relies on a secret path, and ours is not secret. This refuses websites that
+# pages in T3's browser could otherwise let in under a name that leads to 127.0.0.1.
+export FASTMCP_HTTP_HOST_ORIGIN_PROTECTION=true
 # Its settings page would change this app's options and restart it.
 export HA_MCP_DISABLE_SETTINGS_UI=true
 # Work with a companion component of another version (see ha-mcp's docs).

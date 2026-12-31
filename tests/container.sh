@@ -105,6 +105,9 @@ default() {
     # T3's setup
     until_ok 60 root curl -fsS http://127.0.0.1:7682/healthz
     check "ha-mcp answers" 200 "$(root curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7682/healthz)"
+    check "ha-mcp refuses websites" "421 403" "$(root curl -s -o /dev/null -w '%{http_code} ' \
+        -H 'Host: website.example' http://127.0.0.1:7682/mcp)$(root curl -s -o /dev/null -w '%{http_code}' \
+        -H 'Origin: https://website.example' http://127.0.0.1:7682/mcp)"
     check "ha-mcp uses its token, not root's socket" SUPERVISOR_TOKEN "$(root s6-setuidgid hamcp bash -c '
         tr "\0" "\n" </proc/$(pgrep -o -u hamcp)/environ' | grep -oE '^SUPERVISOR_(TOKEN|SOCKET)')"
     check "ha-mcp is registered" http://127.0.0.1:7682/mcp \
