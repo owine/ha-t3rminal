@@ -100,3 +100,21 @@ under two minutes. Options, threads, sign-ins and T3 Connect were kept.
 - GitHub once answered a download with 502, so downloads are now tried again.
 - Cancelling a run of a Renovate pull request also switched off its automatic merge.
 - The images were public at once, without a change of their visibility.
+
+# New slug
+
+Run on 2026-12-30 with 0.3.0, which changed the slug from `agent_dock` to `t3rminal`. To Home
+Assistant that is a new app with an empty data folder.
+
+| Question | Result |
+|---|---|
+| Can the data move to the new slug? | Yes, through a backup of the new app that holds the old app's `data/` |
+| Does Supervisor restore such a backup? | Yes. All 10,485 entries were the same as in the old app's backup |
+| Are threads and sign-ins kept? | Yes. T3 Connect linked again by itself, 28 s after T3 started. Claude Code and `gh` needed no new sign-in |
+| How long was the app away? | 3 minutes |
+
+## Found on the way
+
+- Supervisor writes the inner file of a backup as `<slug>.tar.gz`, without `./`, but `./backup.json` with it.
+- While both apps are installed, only one may run: they share the T3 Connect identity. The old one
+  needs `boot: manual` and no watchdog until it is uninstalled.
