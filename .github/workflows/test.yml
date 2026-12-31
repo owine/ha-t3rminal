@@ -71,4 +71,4 @@ jobs:
         if: ${{ !cancelled() && steps.profile.outcome == 'success' }} # though a unit test failed
         run: tests/container.sh
         env:
-          APPARMOR_PROFILE: agent_dock
+          APPARMOR_PROFILE: t3rminal

@@ -9,9 +9,10 @@ the second plan.
 T3 Tools' trademark policy says a published project may not take "T3 Code" as its name
 or use T3's logos, and must say prominently that it is unofficial. So:
 
-- Repository `owine/ha-t3rminal`; shown in Home Assistant as "T3rminal (unofficial)".
-- Slug `agent_dock`. It names the data folder and cannot change after release, so it
-  carries no T3 branding.
+- Repository `owine/ha-t3rminal`; shown in Home Assistant as "T3rminal for Home Assistant".
+- Slug `t3rminal`, like the repository. It was `agent_dock` up to 0.2.1. The slug names the
+  data folder, and Home Assistant takes an app with another slug for another app, so it
+  should not change again.
 - README, DOCS.md, the app description and the sidebar page say it is unofficial and not
   affiliated with T3 Tools. "T3 Code" is used only to say what the app runs.
 - Its own icon and logo.
