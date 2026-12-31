@@ -87,6 +87,12 @@ def with_t3(acl, perms):
     return sorted([*kept, (MASK, mask, NO_ID)], key=lambda e: (e[0], e[2]))
 
 
+def group_perms(acl):
+    """What the entry's own group may really do."""
+    perms = {tag: entry_perms for tag, entry_perms, _ in acl}
+    return perms[GROUP_OBJ] & perms.get(MASK, 7)
+
+
 def read_record(fd):
     try:
         return set(os.getxattr(fd, RECORD).decode(errors="replace").split(","))
@@ -174,15 +180,24 @@ class Pass:
 
     `look` is called every so many entries, so a long pass can be interrupted.
     `shallow` leaves out what is in folders. `config` says that this is Home
-    Assistant's folder, with .storage and databases directly in it.
+    Assistant's folder, with .storage and databases directly in it. `other_apps`
+    says that it holds other apps' folders. Apps can run as users of their own, so:
+    - what t3 made goes to the owner of the folder it is in.
+    - nothing is inherited, because that would replace the umask of the app.
+    - where others have nothing, t3 gets no more than the group. The mode would look
+      wider otherwise, and some programs refuse to start then.
+    The folder itself is left alone.
     """
 
-    def __init__(self, full=(), dry_run=False, look=None, shallow=False, config=True):
+    def __init__(
+        self, full=(), dry_run=False, look=None, shallow=False, config=True, other_apps=False
+    ):
         self.full = frozenset(full)
         self.dry_run = dry_run
         self.look = look
         self.shallow = shallow
         self.config = config
+        self.other_apps = other_apps
         self.visited = 0
         self.counts = dict.fromkeys(
             ("seen", "changed", "protected", "private", "kept_denied", "skipped")
@@ -207,14 +222,23 @@ class Pass:
         fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
         try:
             info = os.fstat(fd)
-            self.set_access(fd, info, 7)  # an error on the root itself is the caller's
+            if not self.other_apps:
+                self.set_access(fd, info, 7)  # an error on the root itself is the caller's
             self.children(fd, info.st_dev, frozenset(), names=names)
             self.check_links(fd)
         finally:
             os.close(fd)
 
     def children(self, fd, device, inherited, depth=0, names=None):
-        for name in os.listdir(fd) if names is None else names:
+        if names is None:
+            try:
+                names = os.listdir(fd)
+            except OSError as err:
+                if self.other_apps and err.errno != errno.ENOENT:
+                    self.counts["exposed"] += 1  # there may be a secrets.yaml in it
+                    self.note(self.exposed_paths, fd)
+                raise
+        for name in names:
             self.visited += 1
             if self.look and self.visited % ENTRIES_BETWEEN_LOOKS == 0:
                 self.look()
@@ -249,7 +273,10 @@ class Pass:
             info = os.fstat(fd)
             if not stat.S_ISLNK(info.st_mode):
                 entry = f"/proc/self/fd/{fd}"
-                os.chown(entry, 0, 0)
+                uid, gid = 0, 0
+                if self.other_apps and (folder := os.fstat(parent)).st_uid != T3_UID:
+                    uid, gid = folder.st_uid, folder.st_gid  # so that the app can read it
+                os.chown(entry, uid, gid)
                 remove_attributes(entry, (ACCESS, DEFAULT, RECORD))
                 os.chmod(entry, 0o700 if stat.S_ISDIR(info.st_mode) else 0o600)
         finally:
@@ -341,6 +368,11 @@ class Pass:
                     self.problem(path, "this is on another disk, which this app leaves alone")
                 return
             self.counts["seen"] += 1
+            if self.other_apps and info.st_uid == T3_UID and info.st_mode & 0o077:
+                owner = os.fstat(parent)
+                self.counts["changed"] += 1
+                os.fchown(fd, owner.st_uid, owner.st_gid)
+                info = os.fstat(fd)
             if key_file and keys and not info.st_mode & 0o077:
                 keys |= {PRIVATE}
             if is_dir:  # only .storage is a folder, so these say nothing about others
@@ -363,8 +395,13 @@ class Pass:
         if self.stays_closed(fd, info, keys):
             # Its owner gets in whatever the rules say, so they must go in too.
             return info.st_uid == T3_UID
+        perms = 7 if is_dir or info.st_mode & 0o111 else 6
+        if self.other_apps and not info.st_mode & 0o007:
+            perms &= group_perms(read_acl(fd, ACCESS) or acl_from_mode(info.st_mode))
+            if not perms:
+                return False  # to give nothing would mark it as closed by an option
         try:
-            self.set_access(fd, info, 7 if is_dir or info.st_mode & 0o111 else 6)
+            self.set_access(fd, info, perms)
         except OSError as err:
             if not is_dir:
                 raise
@@ -414,7 +451,8 @@ class Pass:
         current = read_acl(fd, ACCESS)
         wanted = with_t3(current or acl_from_mode(info.st_mode), perms)
         names = [ACCESS] if current != wanted else []
-        if stat.S_ISDIR(info.st_mode) and read_acl(fd, DEFAULT) != wanted:
+        inherit = stat.S_ISDIR(info.st_mode) and not self.other_apps
+        if inherit and read_acl(fd, DEFAULT) != wanted:
             names.append(DEFAULT)
         if names:
             self.counts["changed"] += 1
@@ -516,6 +554,49 @@ def watch(root, full, state):
                     break  # the full pass reports it
 
 
+def set_top(root, perms):
+    """Set t3's access to this folder itself, which decides on all that is in it.
+
+    Not in its default ACL, or new folders would inherit it.
+    """
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        current = read_acl(fd, ACCESS)
+        wanted = with_t3(current or acl_from_mode(os.fstat(fd).st_mode), perms)
+        if current != wanted:
+            write_acl(fd, ACCESS, wanted)
+    finally:
+        os.close(fd)
+
+
+def watch_other_apps(root, full):
+    """Full passes for ever over other apps' folders, which are open only after a good one."""
+    last_problem = None
+    while True:
+        start = time.monotonic()
+        problem = None
+        run = Pass(full, config=False, other_apps=True)
+        try:
+            run.run(root)
+            if run.exposed_paths:
+                problem = f"agents could read {run.exposed_paths[0]}"
+        except OSError as err:
+            problem = f"cannot set permissions: {err}"
+        try:
+            # Not to write: an agent could put a link in the place of an app's
+            # folder, and Home Assistant would give the app what it leads to.
+            set_top(root, 0 if problem else 5)
+        except OSError as err:
+            problem = f"{problem or 'cannot open it'}, and its own access stays as it was: {err}"
+        if problem != last_problem:
+            text = f"{root} is closed to agents: {problem}" if problem else f"{root} is open again"
+            print(f"config-access: {text}", file=sys.stderr, flush=True)
+        last_problem = problem
+        for text in run.error_paths:
+            say(text)
+        time.sleep(max(0, start + FULL_PASS_SECONDS - time.monotonic()))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("root")
@@ -523,7 +604,18 @@ def main(argv=None):
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--not-config", action="store_true", help="only protect secrets.yaml")
     parser.add_argument("--watch", metavar="STATE", help="keep running; report to this file")
+    parser.add_argument("--close", action="store_true", help="only keep t3 out of root itself")
+    parser.add_argument("--other-apps", action="store_true", help="keep running, for /app_configs")
     args = parser.parse_args(argv)
+    if args.close:
+        try:
+            set_top(args.root, 0)
+        except OSError as err:
+            print(f"config-access: cannot close {args.root}: {err}", file=sys.stderr)
+            return 1
+        return 0
+    if args.other_apps:
+        watch_other_apps(args.root, args.full)
     if args.watch:
         watch(args.root, args.full, args.watch)
     run = Pass(args.full, args.dry_run, config=not args.not_config)

@@ -6,3 +6,9 @@ if ! python3 -I /usr/lib/t3-app/config_access.py /config "${args[@]}"; then
     echo "config-access: T3 Code will not start, because /config is not protected" >&2
     exit 1
 fi
+# Other apps' folders start closed, whatever the option says. The service app-configs-access
+# opens them after its first pass.
+if ! python3 -I /usr/lib/t3-app/config_access.py /app_configs --close; then
+    echo "config-access: T3 Code will not start, because /app_configs is not protected" >&2
+    exit 1
+fi
