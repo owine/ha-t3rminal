@@ -45,6 +45,8 @@ You need Home Assistant OS on a 64-bit ARM or Intel/AMD machine, and Home Assist
   off if you do not trust what your agents work on.
 - Backups of the app contain its sign-ins to T3 Connect, Claude Code and Codex. Encrypt those
   you store elsewhere.
+- Packages in `pip_packages`, and those that agents add with `pip install`, are kept in the
+  app's data and in its backups. They run as the agents' user, not as root.
 - The app changes permissions on your files, and they stay after you uninstall it. To undo
   that, uninstall the app and run this in a root shell on Home Assistant, such as the SSH app:
 

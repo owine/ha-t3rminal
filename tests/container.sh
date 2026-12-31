@@ -224,6 +224,33 @@ open() {
     check "the extra package is there" /usr/bin/tree "$(root which tree)"
 }
 
+pip() {
+    start
+    until_ok 120 t3_answers || { echo "FAIL  T3 does not answer"; return; }
+    check "agents can import a package from the options" 6.1 \
+        "$(as_t3 python3 -c 'from importlib.metadata import version; import cowsay; print(version("cowsay"))')"
+    check "and run its program, from T3 and in a terminal" "yes /data/home/.local/bin/cowsay" \
+        "$(as_t3 bash -c 'tr "\0" "\n" </proc/$1/environ | grep -q "^PATH=.*:/data/home/.local/bin$" && echo yes' \
+            - "$(t3_pid)") $(as_t3 bash -lc 'command -v cowsay')"
+    check "root did not install it" t3 "$(root stat -c %U /data/home/.local/bin/cowsay)"
+    check "root does not look there" "" "$(root bash -lc 'command -v cowsay')"
+    as_t3 python3 -m pip install -q six
+    as_t3 sh -c 'printf "#!/bin/sh\necho fake\n" >/data/home/.local/bin/git && chmod +x /data/home/.local/bin/git'
+    # Python runs this whenever t3 starts it. If that is before the page has its port, an
+    # agent could take the port, and Home Assistant would show the agent's page.
+    as_t3 sh -c '
+        echo "import socket; page = socket.socket().connect_ex((\"127.0.0.1\", 7680))" >"$(python3 -m site --user-site)/usercustomize.py"
+        echo "open(\"/data/home/page\", \"a\").write(f\"{page} \")" >>"$(python3 -m site --user-site)/usercustomize.py"
+        rm -f /data/home/page'
+    docker network disconnect "$p" "$p-$name" # a start without network keeps them
+    docker restart -t 30 "$p-$name" >/dev/null
+    until_ok 90 t3_answers
+    check "what agents left there runs only after the page has its port" 0 "$(as_t3 cut -d " " -f 1 /data/home/page)"
+    check "packages stay after a restart, without network" yes \
+        "$(t3_answers >/dev/null && as_t3 python3 -c 'import cowsay, six; print("yes")')"
+    check "and cannot stand in for the app's programs" /usr/bin/git "$(as_t3 bash -lc 'command -v git')"
+}
+
 bad_package() {
     start
     until_ok 120 t3_answers
@@ -247,7 +274,7 @@ no_rules() {
 cleanup
 mkdir -p "$logs"
 docker network create --subnet 172.30.32.0/23 $p >/dev/null || exit 1
-all="default restarts slow_share takeover keeps restored open bad_package no_supervisor no_rules"
+all="default restarts slow_share takeover keeps restored open pip bad_package no_supervisor no_rules"
 docker run --rm -v $p-sockets:/sockets --entrypoint bash t3rminal:test -c "cd /sockets && mkdir $all" || exit 1
 docker run -d --name $p-supervisor --network $p --network-alias supervisor --ip 172.30.32.2 \
     -v $p-sockets:/sockets -v "$PWD:/repo:ro" --entrypoint /opt/ha-mcp/.venv/bin/python \
