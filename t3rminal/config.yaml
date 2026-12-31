@@ -47,6 +47,7 @@ backup_exclude: # matched from the right, so each names the data folder
   - "*_t3rminal/home/.cache"
   - "*_t3rminal/home/.npm"
   - "*_t3rminal/t3/caches"
+  - "*_t3rminal/t3/tools/chrome-headless-shell"
 
 options:
   secrets_yaml_access: none

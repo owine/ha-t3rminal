@@ -47,6 +47,10 @@ You need Home Assistant OS on a 64-bit ARM or Intel/AMD machine, and Home Assist
   you store elsewhere.
 - Packages in `pip_packages`, and those that agents add with `pip install`, are kept in the
   app's data and in its backups. They run as the agents' user, not as root.
+- T3's browser runs in the app. T3 downloads Chrome for it (130 MB) when you or an agent first
+  opens a page. Pages load from your Home Assistant's place in the network, so agents can open
+  the web interfaces of other devices at home. Sign-ins to websites stay in the app's data and
+  in its backups; Chrome itself does not.
 - The app changes permissions on your files, and they stay after you uninstall it. To undo
   that, uninstall the app and run this in a root shell on Home Assistant, such as the SSH app:
 

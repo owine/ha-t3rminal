@@ -1,6 +1,6 @@
 import re
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePath
 
 CONFIG = Path("/app/config.yaml").read_text()
 
@@ -21,6 +21,12 @@ class Config(unittest.TestCase):
     def test_the_release_workflow_can_raise_the_version(self):
         self.assertRegex(CONFIG, re.compile(r'^version: "\d+\.\d+\.\d+"$', re.M))
         self.assertEqual(Path("/app/CHANGELOG.md").read_text().splitlines()[0], "# Changelog")
+
+    def test_backups_leave_out_the_downloaded_browser(self):
+        data = PurePath("/data/apps/data/0a1b2c3d_t3rminal/t3")
+        excluded = re.findall(r'^  - "(\*_[^"]+)"$', CONFIG, re.M)
+        self.assertTrue(any((data / "tools/chrome-headless-shell").match(p) for p in excluded))
+        self.assertFalse(any((data / "userdata").match(p) for p in excluded))
 
 
 if __name__ == "__main__":
