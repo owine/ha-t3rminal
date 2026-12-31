@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.0](https://github.com/owine/ha-t3rminal/compare/v0.2.1...v0.3.0) (2026-12-31)
+
+**Coming from 0.2.1 or older?** The app has a new slug, so Home Assistant treats it as a new app and will not offer this version as an update. Install "T3rminal for Home Assistant", set your options again, and uninstall the old app. The new app starts without your threads and sign-ins.
+
+**2 features**
+
+### ✨ Features
+
+- add an option for Python packages ([#24](https://github.com/owine/ha-t3rminal/issues/24))
+- use the name T3rminal for Home Assistant and the slug t3rminal ([#23](https://github.com/owine/ha-t3rminal/issues/23))
+
 ## [0.2.1](https://github.com/owine/ha-t3rminal/compare/v0.2.0...v0.2.1) (2026-12-30)
 
 **1 bug fix**
