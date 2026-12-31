@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0](https://github.com/owine/ha-t3rminal/compare/v0.4.0...v0.5.0) (2026-12-31)
+
+**1 feature**
+
+### ✨ Features
+
+- add an option for other apps' config folders ([#30](https://github.com/owine/ha-t3rminal/issues/30))
+
 ## [0.4.0](https://github.com/owine/ha-t3rminal/compare/v0.3.0...v0.4.0) (2026-12-31)
 
 **1 feature · 1 bug fix**
