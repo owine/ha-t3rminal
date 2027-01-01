@@ -103,16 +103,27 @@ The gate refuses, before anything is sent:
   `/homeassistant/websocket`) and `/ingress`. `ha` needs none of them, and rule 3 rests on it.
 - downloading and uploading backups. `ha` has no command for either. A backup holds tokens, and a
   made-up one could bring other options.
+- adding or changing network drives and disks. The drive with the backups could be added a second
+  time as a share, in which agents can read and write.
 - every change of Protection mode (`/security` of an app), which Supervisor refuses as well.
-- for T3rminal (`self` or its slug) and the helper: changing options, stopping and uninstalling.
+- changing the options of any app. `ha` has no command for it, and it could give an agent the
+  login of an SSH app.
+- for T3rminal (`self` or its slug) and the helper: stopping and uninstalling.
 - every full restore, because it also uninstalls the apps that are not in the backup.
 - a partial restore that names T3rminal or the helper (`addons`, or `apps` in `/v2`), or whose body
   the gate cannot read. Home Assistant, folders and other apps can be restored by name. A plain
   `ha backups restore <slug>` is a full restore, so the refusal says to name them.
 
-The rules for the helper come with part 4, when its slug is known.
-- paths that are not in their plain form (percent-encoding, `..`, `//`), so that no other spelling
+- turning on `debug` or `debug_block` in Supervisor's options. After a restart they open port 33333 of
+  Supervisor to all apps, without a password, and whoever reaches it controls the machine.
+- paths that are not in their plain form (`..`, `//`, and percent-encoding, except for a space,
+  brackets and a comma), so that no other spelling
   gets past the rules. The rules apply to `/v2` as well.
+
+Supervisor must read a body as the gate did. So the gate sends the JSON it checked, not the one that
+came, and says itself what type it is: the sender's `Content-Type` could name another encoding.
+
+The rules for the helper come with part 4, when its slug is known.
 
 Everything else passes, streams such as `ha core logs --follow` included. The gate logs method and
 path of each request that changes something, never bodies.
@@ -120,13 +131,14 @@ path of each request that changes something, never bodies.
 It works while Core is down, which is the main gain over `ha-mcp`: agents can read Core's log, check
 the configuration and start it again.
 
-The service sets `SUPERVISOR_SOCKET` to the gate's socket, because Supervisor sets it to its own,
-which only root may open. `ha` is a small script in front of the real program, which explains the
-option when it is off.
+`ha` is a small script in front of the real program. It sets `SUPERVISOR_SOCKET` to the gate's
+socket, because Supervisor sets it to its own, which only root may open, and explains the option when
+it is off. Codex blocks sockets in its `workspace-write` mode, so there it has to ask first.
 
 **What stays possible, and is documented at the option:** deleting backups and restoring other apps
 from them, with the Protection mode they had; installing apps, also ones that ask for the role
-`admin`; shutting down the machine.
+`admin`; making backups on a drive the user set up; reading other apps' options; shutting
+down the machine.
 
 **Tests:** the stub Supervisor records what arrives. Every refusal above, in several spellings;
 `ha core check`, `ha apps`, a followed log; the token is not found by the `t3` user anywhere; no

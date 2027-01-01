@@ -54,6 +54,15 @@ You need Home Assistant OS on a 64-bit ARM or Intel/AMD machine, and Home Assist
   whoever uses them, so while they are on, the file options are no firm barrier. Turn them
   off if you do not trust what your agents work on. They can also restore an old backup of this
   app, which brings back the options it had then.
+- "Home Assistant command" is off by default. When on, agents can use the `ha` command in T3
+  Code's threads and terminals, also while Home Assistant is down. They can then read all logs
+  and the options of your other apps, which often hold passwords, install and remove apps, also
+  ones that ask for full access to the machine, make, restore and delete backups, and shut the
+  machine down. The app keeps its access token from them, and refuses what would change or stop
+  the app itself, change any app's options or Protection mode, restore a whole backup, copy
+  backups in or out, add or change network drives, or open Supervisor's debugging port. That stops accidents and short cuts, not a hostile agent. The log
+  names every change made this way. In Codex's `workspace-write` mode, its own sandbox blocks
+  `ha`, so Codex has to ask you to run it outside.
 - Backups of the app contain its sign-ins to T3 Connect, Claude Code and Codex. Encrypt those
   you store elsewhere.
 - Packages in `pip_packages`, and those that agents add with `pip install`, are kept in the

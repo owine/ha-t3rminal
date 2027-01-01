@@ -103,6 +103,7 @@ Supervised by the base image's s6-overlay (`init: false`).
 | `init` (runs once) | root | none | Prepares everything below, then exits |
 | `config-access` | root | none | Applies and maintains file rules |
 | `ha-mcp` | `hamcp` | `127.0.0.1:7682` | Home Assistant tools |
+| `ha-gate` | `hagate` | a Unix socket for `t3` only | Passes on what the `ha` command asks of Supervisor, if `enable_ha_cli` is on |
 | `t3` | `t3` (uid 61000) | `127.0.0.1:3773`, or all interfaces when the port is enabled | T3 server |
 | `page` | root; its `t3` commands run as `t3` | `0.0.0.0:7680` | Sidebar page |
 
@@ -121,8 +122,8 @@ or `pip_packages` only warns.
 1. Reads the options, the host port given to 3773, and (third plan) the host's LAN address
    from Supervisor, and writes what each service needs to files in `/run/t3-app`.
 2. Moves the Supervisor token to a file only root can read and removes it from
-   `/run/s6/container_environment`. The `ha-mcp` service reads that file as root
-   before switching user. No other service receives the token.
+   `/run/s6/container_environment`. The services `ha-mcp` and `ha-gate` read that
+   file as root before switching user. No other service receives the token.
 3. Creates `/data` folders with their owners. `/data/ha-mcp` and
    `/data/ha_mcp_backups` belong to `hamcp` and are closed to `t3`. `/data/t3` and
    `/data/home` belong to `t3`, and `/data/t3-app` to root.
@@ -134,8 +135,8 @@ or `pip_packages` only warns.
    and `chown -h` follow no links, and hard links cannot cross from `/config` or `/share`.
 
 An agent must not be able to read the token from the environment, `/proc` or
-`/run`; a test checks this. This is also why the `ha` CLI is left out: with the
-token, an agent could take the secrets out of a backup.
+`/run`; a test checks this. This is also why the `ha` command gets no token
+but talks to `ha-gate`: with the token, an agent could take the secrets out of a backup.
 
 ## File access: `config-access`
 
