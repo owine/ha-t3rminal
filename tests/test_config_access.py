@@ -541,6 +541,20 @@ class Rules(Tree):
         self.assert_t3_can("echo b >> configuration.yaml")
         self.assertEqual(self.apply()["changed"], 0)
 
+    def test_a_file_made_private_while_a_pass_looks_at_it_stays_private(self):
+        path = self.write("old.yaml", "a\n")
+        read_acl = config_access.read_acl
+
+        def chmod_first(fd, name):
+            if os.fstat(fd).st_ino == path.stat().st_ino:
+                path.chmod(0o600)
+            return read_acl(fd, name)
+
+        with mock.patch.object(config_access, "read_acl", chmod_first):
+            self.apply()
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        self.assert_t3_cannot("cat old.yaml")
+
     def test_private_files_stay_private(self):
         key = self.write("ssh/id", "key\n", 0o600)
         self.apply()

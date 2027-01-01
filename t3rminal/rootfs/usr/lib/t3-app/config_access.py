@@ -36,9 +36,9 @@ EVENT = struct.Struct("iIII")
 FULL_PASS_SECONDS = 60
 # How long to leave a new or changed entry alone before t3 gets access. Programs often make
 # a file first and take away the rights of others after that. A chmod between our look at
-# the mode and our change would be lost, and a private file open. Full passes do not wait:
-# with one a minute this is very rare there, and they give access to files that change all
-# the time.
+# the mode and our change would be lost, and a private file open. Full passes do not
+# wait, so that files that change all the time get access too. With one pass a minute, and a
+# last look right before the change, that leaves some millionths of a second.
 SETTLE_SECONDS = 2
 # Without a limit, an agent could stop this program with a very deep folder.
 MAX_DEPTH = 200
@@ -478,6 +478,9 @@ class Pass:
         age = time.time() - info.st_ctime
         if names and perms and self.branch is not None and 0 <= age < self.settle:
             self.early.add(self.branch)
+            return
+        # Its owner changed the mode since we looked. The next pass goes by the new one.
+        if names and perms and os.fstat(fd).st_mode != info.st_mode:
             return
         if names:
             self.counts["changed"] += 1
