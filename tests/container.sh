@@ -247,8 +247,9 @@ restored() {
     check "T3 starts from a restored backup" yes "$(t3_answers >/dev/null && echo yes)"
     check "with its identity" "$before" "$(as_t3 cat /data/t3/userdata/environment-id)"
     check "ha-mcp too" 200 "$(root curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7682/healthz)"
-    check "each user has its files back" "" "$(root bash -c 'find /data/t3 /data/home ! -user t3 | head -n 3
-        find /data/ha-mcp /data/ha_mcp_backups ! -user hamcp | head -n 3')"
+    # T3 and Codex are running, and find would count a file that goes away as another user's.
+    check "each user has its files back" "" "$(root bash -c 'find /data/t3 /data/home -ignore_readdir_race ! -user t3 | head -n 3
+        find /data/ha-mcp /data/ha_mcp_backups -ignore_readdir_race ! -user hamcp | head -n 3')"
     check "but not what links lead to" "root root denied" \
         "$(root stat -c %U /config/secrets.yaml /config/.storage | xargs) $(as_t3 cat /data/home/secrets.yaml 2>/dev/null || echo denied)"
 }
