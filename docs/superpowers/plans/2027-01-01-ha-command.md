@@ -1,6 +1,6 @@
 # `ha` command implementation plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** An option gives agents the full `ha` command, also while Home Assistant is down, without giving them the Supervisor's token.
 
@@ -8,7 +8,7 @@
 
 **Tech stack:** Python 3.13 (standard library only), s6-overlay, bashio, Docker. Home Assistant CLI 6.2.0.
 
-Everything below was built and run in a scratch copy on 2027-01-01: 95 container checks and all unit tests pass. 49 changes that each break one rule were tried, and the tests notice all of them. Not yet tried: a real Supervisor, and GitHub's machines with `apparmor.txt`.
+Everything below was built and run in a scratch copy on 2027-01-01: 95 container checks and all unit tests pass. 49 changes that each break one rule were tried, and the tests notice all of them. (The review of the pull request then added square brackets to the names a path may hold, and a test for a client that leaves early: 15 tests, 51 changes.) Not yet tried: a real Supervisor, and GitHub's machines with `apparmor.txt`.
 
 ## Differences from the design
 
@@ -47,7 +47,7 @@ Branch `feat/ha-cli` from `main`.
 - Create: `t3rminal/rootfs/usr/lib/t3-app/ha_gate.py`
 - Test: `tests/test_ha_gate.py`, `tests/run.sh`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ````diff
 diff --git a/tests/run.sh b/tests/run.sh
@@ -308,10 +308,10 @@ index 0000000..53bd7ee
 +    unittest.main(buffer=True)
 ````
 
-- [ ] **Step 2: See them fail.** Run: `tests/run.sh`
+- [x] **Step 2: See them fail.** Run: `tests/run.sh`
   Expected: `== FAIL gate` with `ModuleNotFoundError: No module named 'ha_gate'`. The other suites pass.
 
-- [ ] **Step 3: Write the gate**
+- [x] **Step 3: Write the gate**
 
 ````diff
 diff --git a/t3rminal/rootfs/usr/lib/t3-app/ha_gate.py b/t3rminal/rootfs/usr/lib/t3-app/ha_gate.py
@@ -532,10 +532,10 @@ index 0000000..4dd9e02
 +    main()
 ````
 
-- [ ] **Step 4: See them pass.** Run: `tests/run.sh`
+- [x] **Step 4: See them pass.** Run: `tests/run.sh`
   Expected: `== PASS gate`, `Ran 14 tests`, and every other suite passes.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add t3rminal/rootfs/usr/lib/t3-app/ha_gate.py tests/test_ha_gate.py tests/run.sh
@@ -549,7 +549,7 @@ git commit -m "feat: add a gate between agents and Supervisor"
 - Modify: `t3rminal/Dockerfile`, `t3rminal/config.yaml`, `t3rminal/translations/en.yaml`, `t3rminal/rootfs/usr/lib/t3-app/init`, `t3rminal/licenses/THIRD_PARTY_NOTICES.md`
 - Test: `tests/container.sh`, `tests/stub_supervisor.py`
 
-- [ ] **Step 1: Write the failing checks**
+- [x] **Step 1: Write the failing checks**
 
 ````diff
 diff --git a/tests/container.sh b/tests/container.sh
@@ -699,10 +699,10 @@ index d122c9f..c668ee5 100644
  print("ready", flush=True)
 ````
 
-- [ ] **Step 2: See them fail.** Run: `tests/container.sh default ha_cli no_name`
+- [x] **Step 2: See them fail.** Run: `tests/container.sh default ha_cli no_name`
   Expected: `FAIL  the ha command is off, and says so`, and failures in `ha_cli`, because there is no `ha`.
 
-- [ ] **Step 3: Add the program and the option.** The checksums are the digests GitHub shows for the release's files. Renovate finds both lines with the pattern it uses for the other programs. Copy the licence: `curl -fsSLo t3rminal/licenses/ha-cli-LICENSE https://raw.githubusercontent.com/home-assistant/cli/6.2.0/LICENSE`
+- [x] **Step 3: Add the program and the option.** The checksums are the digests GitHub shows for the release's files. Renovate finds both lines with the pattern it uses for the other programs. Copy the licence: `curl -fsSLo t3rminal/licenses/ha-cli-LICENSE https://raw.githubusercontent.com/home-assistant/cli/6.2.0/LICENSE`
 
 ````diff
 diff --git a/t3rminal/Dockerfile b/t3rminal/Dockerfile
@@ -821,7 +821,7 @@ index 0ad7aec..6aaecfa 100644
      name: Extra Debian packages
 ````
 
-- [ ] **Step 4: Add the service and the script.** `run` and `ha` are executable (`chmod 755`).
+- [x] **Step 4: Add the service and the script.** `run` and `ha` are executable (`chmod 755`).
 
 ````diff
 diff --git a/t3rminal/rootfs/etc/s6-overlay/s6-rc.d/ha-gate/dependencies.d/first-pass b/t3rminal/rootfs/etc/s6-overlay/s6-rc.d/ha-gate/dependencies.d/first-pass
@@ -874,10 +874,10 @@ index 0000000..444ac7f
 +SUPERVISOR_SOCKET=/run/t3-app/ha/socket exec /usr/local/libexec/ha "$@"
 ````
 
-- [ ] **Step 5: See everything pass.** Run `tests/lint.sh`, `tests/run.sh` and `tests/container.sh`.
+- [x] **Step 5: See everything pass.** Run `tests/lint.sh`, `tests/run.sh` and `tests/container.sh`.
   Expected: 95 `PASS` lines from `tests/container.sh`, no `FAIL`, all three exit with 0.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add -A t3rminal tests
@@ -889,7 +889,7 @@ git commit -m "feat: add an option for the ha command"
 **Files:**
 - Modify: `README.md`, `docs/superpowers/specs/2026-12-29-t3-code-app-design.md`, `docs/superpowers/specs/2026-12-30-more-access-design.md`
 
-- [ ] **Step 1: Describe it**
+- [x] **Step 1: Describe it**
 
 ````diff
 diff --git a/README.md b/README.md
@@ -991,7 +991,7 @@ index c20c6b0..5ea6924 100644
  **Tests:** the stub Supervisor records what arrives. Every refusal above, in several spellings;
 ````
 
-- [ ] **Step 2: Check and commit**
+- [x] **Step 2: Check and commit**
 
 ```bash
 tests/lint.sh
@@ -1000,26 +1000,26 @@ git commit -am "docs: describe the ha command"
 
 ### Task 4: Pull request
 
-- [ ] **Step 1: ASK.** Then push and open "feat: add an option for the ha command" with `Closes #15`.
-- [ ] **Step 2:** Both "Test" jobs run the checks with `apparmor.txt`. Expected: the four required checks pass.
-- [ ] **Step 3: ASK**, then merge, and wait for the tests on `main`.
+- [x] **Step 1: ASK.** Then push and open "feat: add an option for the ha command" with `Closes #15`.
+- [x] **Step 2:** Both "Test" jobs run the checks with `apparmor.txt`. Expected: the four required checks pass.
+- [x] **Step 3: ASK**, then merge, and wait for the tests on `main`.
 
 ### Task 5: Release 0.6.0
 
-- [ ] **Step 1:** This release holds `ha-mcp` 10.0.1. It may be installed only once Claude Terminal and the `ha_mcp_tools` component have 10.0.1 too, or together with them. Tell the user how the three stand.
-- [ ] **Step 2: ASK.** Then publish the draft `v0.6.0` and wait for the Publish workflow.
+- [x] **Step 1:** This release holds `ha-mcp` 10.0.1. It may be installed only once Claude Terminal and the `ha_mcp_tools` component have 10.0.1 too, or together with them. Tell the user how the three stand.
+- [x] **Step 2: ASK.** Then publish the draft `v0.6.0` and wait for the Publish workflow.
 
 ### Task 6: On the real Home Assistant
 
 The app's container cannot be entered from outside, so an agent in T3rminal runs the commands and the user passes on what it says. The app's log shows the gate's side.
 
-- [ ] **Step 1: ASK.** Agents must be idle. Make a backup of T3rminal, and update it.
+- [x] **Step 1: ASK.** Agents must be idle. Make a backup of T3rminal, and update it.
 - [ ] **Step 2:** With the option off, an agent runs `ha core info`. Expected: `ha: off. …`
-- [ ] **Step 3: ASK.** Turn on `enable_ha_cli` and restart T3rminal. Expected in the log: `Agents can use the ha command` and `[ha] ready`.
-- [ ] **Step 4:** An agent runs `ha core info`, `ha apps`, `ha core logs --lines 5` and `timeout 5 ha core logs --follow`. Expected: each answers, the last one until it is stopped.
-- [ ] **Step 5:** An agent runs `ha apps stop self` and `ha backups restore 00000000`. Expected: `T3rminal refuses this`, and `[ha] refused: …` in the log. No backup has that name, so the second can do nothing even if its rule fails. If the first one fails, T3rminal stops, and the user starts it again.
+- [x] **Step 3: ASK.** Turn on `enable_ha_cli` and restart T3rminal. Expected in the log: `Agents can use the ha command` and `[ha] ready`.
+- [ ] **Step 4:** An agent runs `ha core info`, `ha apps`, `ha core logs --lines 5` and `timeout 5 ha core logs --follow`. Expected: each answers, the last one until it is stopped. (`ha core info` and `ha core logs` done, the other two not.)
+- [x] **Step 5:** An agent runs `ha apps stop self` and `ha backups restore 00000000`. Expected: `T3rminal refuses this`, and `[ha] refused: …` in the log. No backup has that name, so the second can do nothing even if its rule fails. If the first one fails, T3rminal stops, and the user starts it again.
 - [ ] **Step 6: ASK**, because Home Assistant is away for a few minutes. An agent runs `ha core stop`, `ha core logs --lines 5`, `ha core check` and `ha core start`. Expected: all work while Home Assistant is down, and it comes back. If the agent cannot start it, run `ha core start` in the SSH app.
-- [ ] **Step 7:** Record the results in `docs/superpowers/specs/2026-12-29-trial-results.md`, without names of apps, and tick this plan. **ASK** before deleting the backup.
+- [x] **Step 7:** Record the results in `docs/superpowers/specs/2026-12-29-trial-results.md`, without names of apps, and tick this plan. **ASK** before deleting the backup.
 
 ## Not in this plan
 
