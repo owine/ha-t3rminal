@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.9.0](https://github.com/owine/ha-t3rminal/compare/v0.8.0...v0.9.0) (2027-01-01)
+
+**1 feature · 1 bug fix**
+
+### ✨ Features
+
+- add an icon and a logo ([#56](https://github.com/owine/ha-t3rminal/issues/56))
+
+### 🐛 Bug Fixes
+
+- tell phone users to copy the pairing link into T3 Code's app ([#52](https://github.com/owine/ha-t3rminal/issues/52))
+
 ## [0.8.0](https://github.com/owine/ha-t3rminal/compare/v0.7.0...v0.8.0) (2027-01-01)
 
 **1 feature · 2 bug fixes**

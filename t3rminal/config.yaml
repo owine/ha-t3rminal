@@ -1,7 +1,7 @@
 ---
 name: "T3rminal for Home Assistant"
 description: "Unofficial. Run coding agents on your Home Assistant from T3 Code's apps. Not affiliated with T3 Tools."
-version: "0.8.0"
+version: "0.9.0"
 slug: "t3rminal" # names the data folder, so it can never change
 image: "ghcr.io/owine/ha-t3rminal"
 init: false # the base image has its own
