@@ -222,7 +222,7 @@ export class T3 {
         const code = ok && parseCode(stdout);
         if (!code) throw new PairError(`T3 Code gave no code. ${ok ? '' : problem(stderr)}`.trim());
         const link = `${url}/pair#token=${code}`;
-        // As `t3 pair` prints it, for T3's own apps.
+        // As `t3 pair` prints it, for T3's desktop app. The one for phones does not open it.
         const app = `t3code://pair?${new URLSearchParams([['pairingUrl', link]])}`;
         return { link, app, code, seconds: 300, qr: await qrCode(link) };
     }

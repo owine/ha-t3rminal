@@ -124,8 +124,9 @@ T3rminal in both directions. T3rminal itself has no Tailscale in it.
    approve the device for it.
 4. Enter the service's address, such as `https://t3rminal.<your tailnet>.ts.net`, as "Address of
    T3 Code" in T3rminal's options and restart the app. Then open T3rminal from the sidebar, select
-   "Pair a device", and scan the code or open the link on the device you want to add. The link works
-   once, for 5 minutes, and gives full control, so keep it private.
+   "Pair a device", and scan the code with the T3 Code app on the device you want to add, or paste
+   the link there as the address of a new environment. The link works once, for 5 minutes, and gives
+   full control, so keep it private.
 
 **Agents can reach other machines in your tailnet** by their address as soon as the Tailscale app
 runs with `userspace_networking` off. Limit which ones with Tailscale's access rules. Names such as

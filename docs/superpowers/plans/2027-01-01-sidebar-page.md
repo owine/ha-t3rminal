@@ -11,6 +11,6 @@ The user decided on 2027-01-01: a QR code, yes. The list has YAML files and fold
 - [x] **The address.** The option `external_url`, or the machine's address if port 3773 is open. `init` writes it to `/run/t3-app/address`.
 - [x] **The page.** Two new sections. Links for the T3 Code app (`t3code://pair`, as `t3 pair` prints it) and for the browser.
 - [x] **Checks.** `tests/lint.sh`, `tests/run.sh`, `tests/container.sh`; the QR code in a screenshot of the page was read back.
-- [ ] **ASK**, then push, open the pull request with `Closes #12` and `Closes #13`, and merge when the checks pass.
-- [ ] **ASK**, then release.
-- [ ] **On the real Home Assistant:** pair from a computer with the QR code, and from a phone with the app link. T3's documentation says that its desktop app opens that link, and only that the mobile app scans it. Compare the list with what an agent can open. With an account that is not an administrator, try to open the page (#20).
+- [x] **ASK**, then push, open the pull request with `Closes #12` and `Closes #13`, and merge when the checks pass.
+- [x] **ASK**, then release (0.8.0).
+- [ ] **On the real Home Assistant:** pair from a computer with the QR code, and from a phone. (Done by copying the link. The app link opened T3's phone app with "Route not found": its source has no such route, so the page offers it on computers only.) Compare the list with what an agent can open. With an account that is not an administrator, try to open the page (#20).
