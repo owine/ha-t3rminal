@@ -425,6 +425,32 @@ bad_package() {
     check "T3 starts without a package that does not exist" yes "$(t3_answers >/dev/null && echo yes)"
 }
 
+# The commands under "Uninstall" in the documentation, run as in Home Assistant's SSH app,
+# where /config is a link and the other apps' folder has one of two names.
+clean_up() {
+    start
+    local volumes=(-v "$p-$name-config:/homeassistant" -v "$p-$name-share:/share")
+    for folder in /app_configs /addon_configs; do
+        docker start "$p-$name" >/dev/null
+        until_ok 90 t3_answers
+        until_ok 20 as_t3 ls /app_configs
+        as_t3 sh -c 'echo x >/config/made; echo x >/app_configs/esphome/made; echo x >/share/made'
+        docker stop -t 30 "$p-$name" >/dev/null
+        sed -n '/^## Uninstall/,$p' t3rminal/DOCS.md | sed -n '/^```sh/,/^```$/p' | grep -v '^```' |
+            docker run --rm -i "${volumes[@]}" -v "$p-$name-apps:$folder" alpine:3 sh -c "
+                ln -s /homeassistant /config; cat >/clean; apk add -q acl attr >/dev/null
+                setfacl -m u:1234:r $folder/esphome/lamp.yaml # another app's own entry
+                sh /clean >/dev/null 2>&1
+                getfacl -R -p /homeassistant /share $folder 2>/dev/null | grep -c 61000
+                find /homeassistant /share $folder -user 61000 | wc -l
+                getfattr -R -P -d -m - /homeassistant /share $folder 2>/dev/null | grep -c closed
+                stat -c %a /homeassistant/configuration.yaml /homeassistant/.storage
+                getfacl -c $folder/esphome/lamp.yaml | grep 1234" | xargs >"$logs/clean${folder#/}"
+        check "the clean-up commands leave nothing, with the other apps in $folder" \
+            "0 0 0 644 755 user:1234:r--" "$(cat "$logs/clean${folder#/}")"
+    done
+}
+
 no_supervisor() {
     start
     until_ok 30 stopped
@@ -444,7 +470,7 @@ no_app_rules() { apps=ro no_rules rw; }
 cleanup
 mkdir -p "$logs"
 docker network create --subnet 172.30.32.0/23 $p >/dev/null || exit 1
-all="default browser restarts slow_share takeover keeps restored open app_network no_address other_apps ha_cli no_name pip bad_package no_supervisor no_rules no_app_rules"
+all="default browser restarts slow_share takeover keeps restored open app_network no_address other_apps ha_cli no_name pip bad_package clean_up no_supervisor no_rules no_app_rules"
 docker run --rm -v $p-sockets:/sockets --entrypoint bash t3rminal:test -c "cd /sockets && mkdir $all" || exit 1
 docker run -d --name $p-supervisor --network $p --network-alias supervisor --ip 172.30.32.2 \
     -v $p-sockets:/sockets -v "$PWD:/repo:ro" --entrypoint /opt/ha-mcp/.venv/bin/python \

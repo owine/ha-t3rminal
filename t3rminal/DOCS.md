@@ -212,8 +212,7 @@ caches are left out.
 
 **To move to another machine:** make a backup of the app and stop it on the old machine. On the new
 one, add this app's repository, upload the backup and restore the app from it. Do not run both at
-once: they would share one T3 Connect identity. This worked when the app changed its name, but nobody
-has tried it between two machines yet.
+once: they would share one T3 Connect identity.
 
 ## Messages in the log
 
@@ -232,24 +231,26 @@ has tried it between two machines yet.
 ## Uninstall
 
 T3rminal gives agents access to your files through access lists, and they stay after you uninstall
-it. To remove them, run this in a root shell, such as the SSH app:
+it. To remove them, run this in a root shell, such as the SSH app. Keep the slash at the end of each
+folder: without it, the commands skip `/config` there, because it is a link.
 
 ```sh
 apk add acl attr
-setfacl -R -P -b /config /share
-find /config /share ! -type l -exec setfattr -x user.t3-app.closed {} + 2>/dev/null
-find /config /share -user 61000 -exec chown -h root:root {} +
+setfacl -R -P -b /config/ /share/
+find /config/ /share/ ! -type l -exec setfattr -x user.t3-app.closed {} + 2>/dev/null
+find /config/ /share/ -user 61000 -exec chown -h root:root {} +
 ```
 
 The second command removes all access lists there. Home Assistant itself uses none.
 
 Then the other apps' folders. These commands remove only T3rminal's entries, because other apps may
 have access lists of their own. If T3rminal is still installed, stop it first. It closes the folder
-again when it starts.
+again when it starts. Depending on the SSH app, the folder has one of two names, so you can ignore
+"No such file or directory" for the other one.
 
 ```sh
-find /addon_configs ! -type l ! -perm /077 -exec setfacl -n -x u:61000 {} +
-find /addon_configs ! -type l -perm /077 -exec setfacl -x u:61000 {} +
-find /addon_configs ! -type l -exec setfattr -x user.t3-app.closed {} + 2>/dev/null
-find /addon_configs -user 61000 -exec chown -h root:root {} +
+find /app_configs/ /addon_configs/ ! -type l ! -perm /077 -exec setfacl -n -x u:61000 {} +
+find /app_configs/ /addon_configs/ ! -type l -perm /077 -exec setfacl -x u:61000 {} +
+find /app_configs/ /addon_configs/ ! -type l -exec setfattr -x user.t3-app.closed {} + 2>/dev/null
+find /app_configs/ /addon_configs/ -user 61000 -exec chown -h root:root {} +
 ```
