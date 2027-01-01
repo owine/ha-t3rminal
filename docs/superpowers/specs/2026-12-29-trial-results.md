@@ -201,3 +201,24 @@ Run on 2027-01-01 with 0.8.0, `external_url` set to the address of a Tailscale S
 
 Not tried yet: scanning the QR code, the link for the browser, the app link on a computer, and the list
 of closed files.
+
+# A new installation, moving and uninstalling
+
+Run on 2027-01-01 with 0.8.0, in two fresh virtual machines with Home Assistant OS 19.0 for
+generic-aarch64 and Core and Supervisor 2026.12.4, without T3 Connect.
+
+| Question | Result |
+|---|---|
+| Does it install from its repository? | Yes, in 17 s. T3 listened 4 s after the start |
+| Do the clean-up commands work? | **Not as they were.** In Home Assistant's SSH app, `/config` is a link, which they skipped without a word, and the other apps' folder is `/app_configs`. 259 of 380 entries kept traces |
+| And corrected? | Yes. None of 398 entries had a trace, and all modes were as before the installation. Another app's access lists were untouched, and Home Assistant started without errors |
+| Can it move to another machine? | Yes. Restored from a backup in 15 s, with its identity, options and project |
+| Do the commands under "Files agents cannot open" work in the SSH app? | Yes |
+| Which address does the page use with port 3773 open? | The machine's own |
+
+## Found on the way
+
+- The container test had `/config` as a real folder. A new one runs the commands from the documentation
+  with `/config` as a link and with both names of the other folder.
+- QEMU's user network passes multicast on, so a virtual machine finds devices in the home network, and a
+  new Home Assistant adds them by itself. Block private networks and multicast in the machine first.

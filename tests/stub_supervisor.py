@@ -30,6 +30,7 @@ CHANGES = {
     "ha_cli": {"enable_ha_cli": True},
     "no_name": {"enable_ha_cli": True},
     "other_apps": {"app_configs_access": "full"},
+    "clean_up": {"app_configs_access": "full"},
     "pip": {"pip_packages": ["cowsay==6.1"]},
 }
 PORTS = {"open": 3773}
