@@ -10,3 +10,9 @@ button { font: inherit; padding: 0.5rem 1rem; }
 [role="alert"] { border-left: 0.25rem solid #c62828; padding-left: 0.75rem; }
 #sign-in-code { font: 1.25rem ui-monospace, monospace; }
 footer { margin-top: 3rem; font-size: 0.875rem; }
+#qr { background: #fff; width: 15rem; max-width: 100%; display: block; }
+code { font: 0.9375rem ui-monospace, monospace; overflow-wrap: anywhere; user-select: all; }
+code, .name { white-space: pre-wrap; }
+#closed-list { padding-left: 1.25rem; }
+#closed-list li { margin: 0.75rem 0; overflow-wrap: anywhere; }
+#code:focus { outline: none; } /* it gets the focus so that screen readers read on there */

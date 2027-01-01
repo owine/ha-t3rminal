@@ -61,6 +61,7 @@ options:
   enable_ha_mcp: true
   enable_ha_cli: false
   app_network_access: false
+  external_url: ""
   apt_packages: []
   pip_packages: []
 schema:
@@ -71,6 +72,7 @@ schema:
   enable_ha_mcp: bool
   enable_ha_cli: bool
   app_network_access: bool
+  external_url: match(^(https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?)?$)
   apt_packages:
     - match(^[a-z0-9][a-z0-9+.-]+$)
   pip_packages: # a name, extras and a version, but no option, file or address

@@ -4,7 +4,7 @@
 import { closeSync, readFileSync, writeSync } from 'node:fs';
 import { createServer } from 'node:http';
 
-import { T3 } from './t3.mjs';
+import { PairError, T3 } from './t3.mjs';
 
 // Supervisor's ingress proxy. Other apps can reach this port too: their
 // connections are closed before anything they send is read.
@@ -39,6 +39,15 @@ export function isFromPage(headers) {
     return headers['x-t3rminal'] === '1' && ['same-origin', undefined].includes(headers['sec-fetch-site']);
 }
 
+/**
+ * Whether Supervisor says that the user is an administrator, or does not say. It lets nobody
+ * else in, so this is a second lock. What the browser sends under this name, it removes.
+ */
+export function mayChange(headers) {
+    const groups = headers['x-remote-user-groups'];
+    return groups === undefined || groups.split(',').includes('system-admin');
+}
+
 export function createApp(t3, { allow = isIngress } = {}) {
     const files = Object.fromEntries(Object.entries(FILES).map(([path, [name, type]]) =>
         [path, { type, body: readFileSync(new URL(name, import.meta.url)) }]));
@@ -52,6 +61,8 @@ export function createApp(t3, { allow = isIngress } = {}) {
             const path = req.url.split('?')[0];
             if (req.method === 'POST') {
                 if (!isFromPage(req.headers)) return send(403, { error: 'Open this page from Home Assistant.' });
+                if (!mayChange(req.headers)) return send(403, { error: 'Only administrators can do this.' });
+                if (path === '/api/pair') return send(200, await t3.pair());
                 if (path !== '/api/connect') return send(404, { error: 'Not found' });
                 t3.startLink();
                 return send(202, {});
@@ -61,6 +72,7 @@ export function createApp(t3, { allow = isIngress } = {}) {
             const file = files[path];
             return file ? send(200, file.body, file.type) : send(404, { error: 'Not found' });
         } catch (error) {
+            if (error instanceof PairError) return send(502, { error: error.message });
             console.error(`page: ${error.stack}`);
             if (!res.headersSent) send(500, { error: 'Something went wrong. See the app log.' });
         }

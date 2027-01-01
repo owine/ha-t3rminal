@@ -41,6 +41,14 @@ configuration:
       Let the other apps on this Home Assistant reach T3 Code, such as the
       Tailscale app, without opening a port to your network. Whoever connects
       still has to pair first.
+  external_url:
+    name: Address of T3 Code
+    description: >-
+      Where your devices reach T3 Code, such as
+      "https://t3rminal.example.ts.net", for pairing from the sidebar page.
+      Leave it empty if you opened port 3773: the page then uses this
+      machine's address. It opens nothing by itself: for that, open the port or
+      turn on "T3 Code for other apps". T3 Connect does not need it.
   apt_packages:
     name: Extra Debian packages
     description: Installed each time the app starts.

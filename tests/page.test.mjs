@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import {
+    chmodSync, existsSync, mkdtempSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync,
+} from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
 const { connectState, parseSignIn, parseVersion, problem, rulesState, T3 } = await import('/usr/lib/t3-app/page/t3.mjs');
-const { createApp, isFromPage, isIngress } = await import('/usr/lib/t3-app/page/server.mjs');
+const { closedFiles, parseCode, parseModules, qrCode, readAddress } = await import('/usr/lib/t3-app/page/pair.mjs');
+const { createApp, isFromPage, isIngress, mayChange } = await import('/usr/lib/t3-app/page/server.mjs');
 
 const SIGN_IN = `T3 Connect
 
@@ -64,6 +68,7 @@ function fakeT3(link, status = 'echo \'{"desired": true}\'') {
     writeFileSync(join(folder, 's6-svc'), `#!/bin/bash\necho "$*" >${folder}/restarted\n`, { mode: 0o755 });
     writeFileSync(join(folder, 't3'),
         `#!/bin/bash\necho $$ >>${folder}/pids; { id -u; id -g; id -G; env; } >${folder}/who\ncase "$1 $2" in "connect link") ${link} ;; "connect status") ${status} ;;`
+        + ` "auth pairing") echo "$*" >>${folder}/asked; cat ${folder}/code.json ;;`
         + ` "project add") echo "$*" >>${folder}/added; [ ! -e ${folder}/exists ] || { echo "already exists" >&2; exit 1; } ;; esac\n`,
         { mode: 0o755 });
     writeFileSync(join(folder, 'link.txt'), SIGN_IN);
@@ -271,6 +276,127 @@ test('/config is added once, and a project that is already there counts', async 
     }
 });
 
+const PAIRING = {
+    id: 'x', credential: 'ABCDEFGH1234', label: 'Sidebar page', scopes: ['access:write'],
+    pairUrl: 'https://evil.example/pair#token=ABCDEFGH1234',
+};
+
+test('the address is taken only if it is one', () => {
+    const folder = mkdtempSync('/tmp/address-');
+    const read = (text) => {
+        writeFileSync(join(folder, 'address'), text);
+        return readAddress(join(folder, 'address'));
+    };
+    assert.deepEqual(read('https://t3.example.ts.net\n'), { state: 'ok', url: 'https://t3.example.ts.net' });
+    assert.deepEqual(read('http://192.0.2.7:3773\n'), { state: 'ok', url: 'http://192.0.2.7:3773' });
+    assert.deepEqual(read('https://t3.example.com/\n'), { state: 'ok', url: 'https://t3.example.com' });
+    assert.deepEqual(read('missing\n'), { state: 'missing' });
+    assert.deepEqual(read('\n'), { state: 'off' });
+    for (const bad of ['javascript:alert(1)', 'ftp://x', 'https://a:b@x', 'https://x/path', 'https://x/?a', 'x']) {
+        assert.deepEqual(read(bad), { state: 'missing' }, bad);
+    }
+    assert.deepEqual(readAddress(join(folder, 'nothing')), { state: 'off' });
+});
+
+test('a code is taken only if it is one', () => {
+    assert.equal(parseCode(JSON.stringify(PAIRING)), 'ABCDEFGH1234');
+    for (const credential of ['', 'abc', 'A B', 'ABCDEFGH1234#x', 'https://evil', 7, null, ['ABCDEFGH1234']]) {
+        assert.equal(parseCode(JSON.stringify({ ...PAIRING, credential })), null);
+    }
+    for (const output of ['', '{', 'null', '[]']) assert.equal(parseCode(output), null);
+});
+
+test('the QR code holds the link', async () => {
+    const link = 'https://t3.example.ts.net/pair#token=ABCDEFGH1234';
+    const rows = await qrCode(link);
+    assert.ok(rows.length >= 21 && rows.every((row) => row.length === rows.length && /^[01]+$/.test(row)));
+    // The square in each of three corners, and never in the fourth.
+    const corner = (x, y) => rows.slice(y, y + 7).map((row) => row.slice(x, x + 7)).join('\n');
+    const square = '1111111\n1000001\n1011101\n1011101\n1011101\n1000001\n1111111';
+    const end = rows.length - 7;
+    assert.deepEqual([corner(0, 0), corner(end, 0), corner(0, end)], [square, square, square]);
+    assert.notEqual(corner(end, end), square);
+    assert.notDeepEqual(await qrCode(`${link}5`), rows);
+    for (const bad of ['', 'x', '##\n', '##  \n##\n', '## \n## \n']) assert.equal(parseModules(bad), null);
+    assert.equal(parseModules(`${'##'.repeat(22)}\n`.repeat(21)), null); // not square
+});
+
+test('pairing gives a link to the own address, whatever the command says', async () => {
+    const folder = fakeT3(':');
+    writeFileSync(join(folder, 'address'), 'https://t3.example.ts.net');
+    writeFileSync(join(folder, 'code.json'), JSON.stringify(PAIRING));
+    const t3 = new T3({ address: join(folder, 'address') });
+    const logged = [];
+    const { log, error } = console;
+    console.log = console.error = (...text) => logged.push(text.join(' '));
+    try {
+        const { qr, ...rest } = await t3.pair();
+        assert.deepEqual(rest, {
+            link: 'https://t3.example.ts.net/pair#token=ABCDEFGH1234', code: 'ABCDEFGH1234', seconds: 300,
+            app: 't3code://pair?pairingUrl=https%3A%2F%2Ft3.example.ts.net%2Fpair%23token%3DABCDEFGH1234',
+        });
+        assert.ok(qr.length >= 21);
+        assert.match(readFileSync(join(folder, 'asked'), 'utf8'), /^auth pairing create --ttl 5m --label Sidebar page --json\n$/);
+        assert.doesNotMatch(JSON.stringify(await t3.status()), /ABCDEFGH1234/);
+        writeFileSync(join(folder, 'code.json'), 'no');
+        await assert.rejects(t3.pair(), /gave no code/);
+        writeFileSync(join(folder, 'address'), 'missing');
+        await assert.rejects(t3.pair(), /address/);
+    } finally {
+        Object.assign(console, { log, error });
+    }
+    assert.deepEqual(logged, []);
+});
+
+test('each closed file comes with a command that finds it by its number', () => {
+    const report = {
+        closed: [
+            { path: 'lights.yaml', folder: false, inode: 12 },
+            { path: 'my folder', folder: true, inode: 13 },
+            { path: "it's; rm -rf $(x) `y`.yaml", folder: false, inode: 14 },
+            { path: 'two\nlines.yaml', folder: false, inode: 15 },
+            { path: 'not text \udcff, \u202eturned, \u00a0wide.yaml', folder: false, inode: 16 },
+            { path: 'packages/a*[b]?\\.yaml', folder: false, inode: 17 },
+            { path: 'x.yaml', folder: false, inode: '1; rm -rf /' },
+        ],
+        closed_count: 9, private: 80,
+    };
+    const command = (inode, name, type = 'f', rights = 'g+r') =>
+        `find /config/ -xdev -type ${type} -inum ${inode} -name '${name}' -exec chmod ${rights} {} \\;`;
+    assert.deepEqual(closedFiles(report), {
+        entries: [
+            { path: '/config/lights.yaml', command: command(12, 'lights.yaml') },
+            { path: '/config/my folder', command: command(13, 'my folder', 'd', 'g+rx') },
+            { path: "/config/it's; rm -rf $(x) `y`.yaml", command: command(14, "it'\\''s; rm -rf $(x) `y`.yaml") },
+            { path: '/config/two?lines.yaml', command: command(15, 'two*lines.yaml') },
+            { path: '/config/not text ?, ?turned, ?wide.yaml', command: command(16, 'not text *, *turned, *wide.yaml') },
+            { path: '/config/packages/a*[b]?\\.yaml', command: command(17, 'a\\*\\[b\\]\\?\\\\.yaml') },
+        ],
+        more: 3, others: 71,
+    });
+    assert.deepEqual(closedFiles(null), { entries: [], more: 0, others: 0 });
+    assert.deepEqual(closedFiles({ private: 2 }), { entries: [], more: 0, others: 2 });
+});
+
+test('the command opens the file that was listed, and nothing that took its place', () => {
+    const folder = mkdtempSync('/tmp/swap-');
+    for (const name of ['heating.yaml', "it's a*[b]?\\ $(x)\n\u202e.yaml"]) {
+        const [listed, key, moved] = [name, 'key', 'moved.yaml'].map((part) => join(folder, part));
+        for (const path of [listed, key]) writeFileSync(path, 'x', { mode: 0o600 });
+        const report = { closed: [{ path: name, folder: false, inode: statSync(listed).ino }] };
+        const { command } = closedFiles(report).entries[0];
+        const open = () => execFileSync('sh', ['-c', command.replace('/config/', `${folder}/`)]);
+        const modes = (...paths) => paths.map((path) => (statSync(path).mode & 0o777).toString(8));
+        renameSync(listed, moved);
+        symlinkSync(key, listed);
+        open();
+        assert.deepEqual(modes(key, moved), ['600', '600'], name);
+        renameSync(moved, listed);
+        open();
+        assert.deepEqual(modes(key, listed), ['600', '640'], name);
+    }
+});
+
 test('only the ingress proxy may connect, and only the page may change things', async () => {
     assert.ok(isIngress('172.30.32.2') && isIngress('::ffff:172.30.32.2'));
     assert.ok(!isIngress('172.30.33.4') && !isIngress('127.0.0.1') && !isIngress(undefined));
@@ -279,8 +405,14 @@ test('only the ingress proxy may connect, and only the page may change things', 
     assert.ok(!isFromPage({ 'x-t3rminal': '1', 'sec-fetch-site': 'same-site' }));
     assert.ok(!isFromPage({ 'sec-fetch-site': 'same-origin' }));
 
+    // Supervisor lets only administrators in. Older versions do not say who it is.
+    assert.ok(mayChange({}) && mayChange({ 'x-remote-user-groups': 'system-users,system-admin' }));
+    assert.ok(!mayChange({ 'x-remote-user-groups': 'system-users' }) && !mayChange({ 'x-remote-user-groups': '' }));
+    assert.ok(!mayChange({ 'x-remote-user-groups': 'not-system-admin' }));
+
     let links = 0;
-    const t3 = { startLink: () => links++, status: async () => { throw new Error('broken'); } };
+    let codes = 0;
+    const t3 = { startLink: () => links++, pair: async () => ({ code: ++codes }), status: async () => { throw new Error('broken'); } };
     for (const [allow, path, options, status] of [
         [undefined, '/', {}, 'closed'],
         [undefined, '/api/connect', { method: 'POST', headers: { 'X-T3rminal': '1' } }, 'closed'],
@@ -291,6 +423,12 @@ test('only the ingress proxy may connect, and only the page may change things', 
         [() => true, '/api/connect', { method: 'POST' }, 403],
         [() => true, '/api/connect', { method: 'POST', headers: { 'X-T3rminal': '1' } }, 202],
         [() => true, '/api/connect', { method: 'DELETE' }, 405],
+        [undefined, '/api/pair', { method: 'POST', headers: { 'X-T3rminal': '1' } }, 'closed'],
+        [() => true, '/api/pair', { method: 'POST' }, 403],
+        [() => true, '/api/pair', {}, 404],
+        [() => true, '/api/pair', { method: 'POST',
+            headers: { 'X-T3rminal': '1', 'X-Remote-User-Groups': 'system-users' } }, 403],
+        [() => true, '/api/pair', { method: 'POST', headers: { 'X-T3rminal': '1' } }, 200],
     ]) {
         const app = createApp(t3, allow && { allow }).listen(0, '127.0.0.1');
         await once(app, 'listening');
@@ -305,6 +443,7 @@ test('only the ingress proxy may connect, and only the page may change things', 
         app.closeAllConnections();
     }
     assert.equal(links, 1);
+    assert.equal(codes, 1);
 
     // Nothing that others send may be read, however fast it comes.
     const app = createApp(t3).listen(0, '127.0.0.1');

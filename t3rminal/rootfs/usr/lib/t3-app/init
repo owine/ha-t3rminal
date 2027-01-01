@@ -26,6 +26,18 @@ if bashio::var.has_value "$port" || bashio::config.true app_network_access; then
 else
     echo 127.0.0.1 >"$run/t3-host"
 fi
+# For the page: where T3 can be reached, "missing" if nobody said, or nothing if it cannot.
+address=
+if [ "$(<"$run/t3-host")" = 0.0.0.0 ]; then
+    address=$(bashio::config external_url "")
+    if [ "$address" = null ]; then address=; fi
+    if [ -z "$address" ] && bashio::var.has_value "$port"; then
+        ip=$(bashio::network.ipv4_address) || ip=
+        if [[ ${ip%%/*} =~ ^[0-9.]+$ ]]; then address="http://${ip%%/*}:$port"; fi
+    fi
+    address=${address:-missing}
+fi
+echo "$address" >"$run/address"
 ha_mcp=off
 if bashio::config.true enable_ha_mcp; then ha_mcp=on; fi
 echo "$ha_mcp" >"$run/ha-mcp"

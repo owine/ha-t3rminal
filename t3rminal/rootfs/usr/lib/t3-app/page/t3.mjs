@@ -4,8 +4,11 @@
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
+import { closedFiles, parseCode, qrCode, readAddress } from './pair.mjs';
+
 const SETTINGS = {
     rules: '/run/t3-app/rules.json',
+    address: '/run/t3-app/address',
     firstRun: '/data/t3-app/first-run-done',
     codeTimeout: 60_000, // until T3 shows a sign-in code
     linkTimeout: 11 * 60_000, // T3's sign-in codes last 10 minutes
@@ -80,6 +83,9 @@ export function rulesState(report, now) {
     // A report from the future says nothing: the clock was set back since.
     return { ok: seconds !== null && seconds > -5 && seconds < 180 && report.errors === 0, seconds };
 }
+
+/** Why pairing did not work, for the user. */
+export class PairError extends Error {}
 
 export class T3 {
     versions = {};
@@ -193,6 +199,23 @@ export class T3 {
         child.on('exit', (code) => setTimeout(done, 500, code));
     }
 
+    /**
+     * A link with a code that gives a device full control for as long as it is paired.
+     * It is only in this answer: not in the status, and not in the log.
+     */
+    async pair() {
+        const { state, url } = readAddress(this.settings.address);
+        if (state !== 'ok') throw new PairError('The address of T3 Code is not set.');
+        const { ok, stdout, stderr } = await run('t3',
+            ['auth', 'pairing', 'create', '--ttl', '5m', '--label', 'Sidebar page', '--json']);
+        const code = ok && parseCode(stdout);
+        if (!code) throw new PairError(`T3 Code gave no code. ${ok ? '' : problem(stderr)}`.trim());
+        const link = `${url}/pair#token=${code}`;
+        // As `t3 pair` prints it, for T3's own apps.
+        const app = `t3code://pair?${new URLSearchParams([['pairingUrl', link]])}`;
+        return { link, app, code, seconds: 300, qr: await qrCode(link) };
+    }
+
     /** Stop T3; s6 starts it again. It reads a new T3 Connect link only then. */
     restart() {
         execFile('s6-svc', ['-t', '/run/service/t3'], (error) => {
@@ -212,6 +235,8 @@ export class T3 {
             connect: { state, reason, fix },
             link: this.link,
             rules: rulesState(report, Date.now()),
+            address: readAddress(this.settings.address),
+            closed: closedFiles(report),
         };
     }
 }

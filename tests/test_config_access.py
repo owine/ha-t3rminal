@@ -541,6 +541,38 @@ class Rules(Tree):
         self.assert_t3_can("echo b >> configuration.yaml")
         self.assertEqual(self.apply()["changed"], 0)
 
+    def test_lists_the_closed_yaml_files_and_folders_that_are_not_hidden(self):
+        self.write("lights.yaml", "a\n", 0o600)
+        self.write("packages/Heating.YML", "a\n", 0o600)
+        self.write("notes.txt", "a\n", 0o600)
+        self.write(".cache/x.yaml", "a\n", 0o600)
+        self.write(".hidden.yaml", "a\n", 0o600)
+        self.write("open.yaml", "a\n")
+        self.write("private/inside.yaml", "a\n", 0o600)
+        (self.root / "private").chmod(0o700)
+        os.chown(self.write("agents.yaml", "a\n", 0o600), T3_UID, T3_UID)
+        self.write("secrets.yaml", "pw\n", 0o600)
+        run = config_access.Pass()
+        run.run(self.root)
+        expected = [("lights.yaml", False), ("private", True), ("packages/Heating.YML", False)]
+        self.assertEqual(
+            run.closed_list(),
+            [
+                {"path": path, "folder": folder, "inode": (self.root / path).stat().st_ino}
+                for path, folder in expected
+            ],
+        )
+        self.assertEqual(len(run.closed), 3)
+
+    def test_the_list_of_closed_files_has_an_end(self):
+        for number in range(60):
+            self.write(f"packages/{number}.yaml", "a\n", 0o600)
+        self.write("z.yaml", "a\n", 0o600)
+        run = config_access.Pass()
+        run.run(self.root)
+        self.assertEqual((len(run.closed_list()), len(run.closed)), (50, 61))
+        self.assertEqual(run.closed_list()[0]["path"], "z.yaml")  # those at the top come first
+
     def test_private_files_stay_private(self):
         key = self.write("ssh/id", "key\n", 0o600)
         self.apply()
