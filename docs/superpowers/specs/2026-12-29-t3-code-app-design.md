@@ -249,10 +249,11 @@ tell the user to link before the first agent works, or while none does that they
 - **Files agents cannot open:** the YAML files and folders in `/config` that only their owner can
   read, except hidden ones and what is in hidden folders, which are mostly caches and keys. Up to 50,
   those nearest to the top first, each with the command that opens it, and how many others stay
-  closed. The page never changes them. The command finds the file by its inode number: agents can
-  rename files, and put a link to a private key in the place of a listed one. They can also give a
-  key a harmless name, so the page says to look at a file before opening it. Control and direction
-  characters in names are shown as `?`.
+  closed. The page never changes them. The command looks for the file's inode number, type
+  and name, and does nothing if they do not belong together any more: agents can rename files, and put
+  a link to a private key in the place of a listed one. An agent that swaps them without pause could
+  still hit the moment between `find` and `chmod`. Agents can also give a key a harmless name, so the
+  page says to look at a file before opening it. Control and direction characters are shown as `?`.
 - **T3 Connect:** runs `t3 connect link --headless` and shows its sign-in link and
   code. When that succeeds, the page has s6 restart T3, because T3 reads a new link only
   at start. It warns first that running threads will pause and resume. Connecting takes

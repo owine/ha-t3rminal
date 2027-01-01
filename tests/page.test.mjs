@@ -356,36 +356,45 @@ test('each closed file comes with a command that finds it by its number', () => 
             { path: "it's; rm -rf $(x) `y`.yaml", folder: false, inode: 14 },
             { path: 'two\nlines.yaml', folder: false, inode: 15 },
             { path: 'not text \udcff, \u202eturned, \u00a0wide.yaml', folder: false, inode: 16 },
+            { path: 'packages/a*[b]?\\.yaml', folder: false, inode: 17 },
             { path: 'x.yaml', folder: false, inode: '1; rm -rf /' },
         ],
         closed_count: 9, private: 80,
     };
-    const command = (inode, rights = 'go+r') => `find /config/ -xdev -inum ${inode} -exec chmod ${rights} {} \\;`;
+    const command = (inode, name, type = 'f', rights = 'g+r') =>
+        `find /config/ -xdev -type ${type} -inum ${inode} -name '${name}' -exec chmod ${rights} {} \\;`;
     assert.deepEqual(closedFiles(report), {
         entries: [
-            { path: '/config/lights.yaml', command: command(12) },
-            { path: '/config/my folder', command: command(13, 'go+rx') },
-            { path: "/config/it's; rm -rf $(x) `y`.yaml", command: command(14) },
-            { path: '/config/two?lines.yaml', command: command(15) },
-            { path: '/config/not text ?, ?turned, ?wide.yaml', command: command(16) },
+            { path: '/config/lights.yaml', command: command(12, 'lights.yaml') },
+            { path: '/config/my folder', command: command(13, 'my folder', 'd', 'g+rx') },
+            { path: "/config/it's; rm -rf $(x) `y`.yaml", command: command(14, "it'\\''s; rm -rf $(x) `y`.yaml") },
+            { path: '/config/two?lines.yaml', command: command(15, 'two*lines.yaml') },
+            { path: '/config/not text ?, ?turned, ?wide.yaml', command: command(16, 'not text *, *turned, *wide.yaml') },
+            { path: '/config/packages/a*[b]?\\.yaml', command: command(17, 'a\\*\\[b\\]\\?\\\\.yaml') },
         ],
-        more: 4, others: 71,
+        more: 3, others: 71,
     });
     assert.deepEqual(closedFiles(null), { entries: [], more: 0, others: 0 });
     assert.deepEqual(closedFiles({ private: 2 }), { entries: [], more: 0, others: 2 });
 });
 
-test('the command opens the file that was listed, not what took its name', () => {
+test('the command opens the file that was listed, and nothing that took its place', () => {
     const folder = mkdtempSync('/tmp/swap-');
-    const [listed, key] = [join(folder, 'heating.yaml'), join(folder, 'key')];
-    for (const path of [listed, key]) writeFileSync(path, 'x', { mode: 0o600 });
-    const report = { closed: [{ path: 'heating.yaml', folder: false, inode: statSync(listed).ino }] };
-    const { command } = closedFiles(report).entries[0];
-    renameSync(listed, join(folder, 'moved.yaml'));
-    symlinkSync(key, listed);
-    execFileSync('sh', ['-c', command.replace('/config/', `${folder}/`)]);
-    assert.equal(statSync(key).mode & 0o777, 0o600);
-    assert.equal(statSync(join(folder, 'moved.yaml')).mode & 0o777, 0o644);
+    for (const name of ['heating.yaml', "it's a*[b]?\\ $(x)\n\u202e.yaml"]) {
+        const [listed, key, moved] = [name, 'key', 'moved.yaml'].map((part) => join(folder, part));
+        for (const path of [listed, key]) writeFileSync(path, 'x', { mode: 0o600 });
+        const report = { closed: [{ path: name, folder: false, inode: statSync(listed).ino }] };
+        const { command } = closedFiles(report).entries[0];
+        const open = () => execFileSync('sh', ['-c', command.replace('/config/', `${folder}/`)]);
+        const modes = (...paths) => paths.map((path) => (statSync(path).mode & 0o777).toString(8));
+        renameSync(listed, moved);
+        symlinkSync(key, listed);
+        open();
+        assert.deepEqual(modes(key, moved), ['600', '600'], name);
+        renameSync(moved, listed);
+        open();
+        assert.deepEqual(modes(key, listed), ['600', '640'], name);
+    }
 });
 
 test('only the ingress proxy may connect, and only the page may change things', async () => {

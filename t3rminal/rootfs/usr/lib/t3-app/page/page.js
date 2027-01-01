@@ -90,6 +90,7 @@ function render({ versions, connect, link, rules, address, closed }) {
     }
     $('pair-button').disabled = pairing || !versions.t3;
     if (rules.seconds !== null) renderClosed(closed);
+    show('closed-old', rules.seconds !== null && !rules.ok && 'File protection has a problem, so this list may be incomplete.');
     $('t3').textContent = versions.t3 ? `Running, version ${versions.t3}` : 'Not running yet';
     $('claude').textContent = versions.claude ?? 'Unknown version';
     $('codex').textContent = versions.codex ?? 'Unknown version';

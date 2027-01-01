@@ -62,10 +62,12 @@
   <section aria-labelledby="closed-title">
     <h2 id="closed-title">Files agents cannot open</h2>
     <p id="closed-none">Checking…</p>
+    <p id="closed-old" hidden></p>
     <div id="closed-some" hidden>
       <p>Only their owner may read these YAML files and folders in <code>/config</code>, so agents cannot. To
-        open one, run its command in a root shell on Home Assistant, such as the SSH app. It finds the file by
-        its number, even if it has moved. The file leaves this list within about a minute. Agents can rename files, so look at what is in one before you open it, and leave those closed that
+        open one, run its command in a root shell on Home Assistant, such as the SSH app. It does
+        nothing if the file was replaced or renamed since. The file leaves this list within about a minute.
+        What is in a folder is listed once the folder is open. Agents can rename files, so look at what is in one before you open it, and leave those closed that
         hold passwords or keys.</p>
       <ul id="closed-list"></ul>
       <p id="closed-more" hidden></p>
