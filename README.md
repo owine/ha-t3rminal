@@ -1,3 +1,5 @@
+<img src="t3rminal/logo.png" alt="T3rminal (unofficial)" width="250">
+
 # T3rminal for Home Assistant (unofficial)
 
 An unofficial Home Assistant app that runs a [T3 Code](https://github.com/pingdotgg/t3code)
@@ -142,6 +144,9 @@ To try a change on Home Assistant, copy the `t3rminal` folder into its folder fo
 
 To work on it: `tests/lint.sh`, `tests/run.sh` and `tests/container.sh` need only Docker
 and the linters named in `tests/lint.sh`.
+
+The icon and the logo are made from the SVG files in `docs/images` with `rsvg-convert`. They must not
+look like T3's.
 
 ## License
 

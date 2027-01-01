@@ -1,4 +1,5 @@
 import re
+import struct
 import unittest
 from pathlib import Path, PurePath
 
@@ -17,6 +18,12 @@ class Config(unittest.TestCase):
         needs = re.search(r'^MIN_HOME_ASSISTANT_VERSION\b.*?"([\d.]+)"', floor, re.M)[1]
         ours = re.search(r'^homeassistant: "([\d.]+)"', CONFIG, re.M)[1]
         self.assertGreaterEqual(numbers(ours), numbers(needs))
+
+    def test_the_images_have_the_shape_home_assistant_wants(self):
+        for name, size in (("icon.png", (128, 128)), ("logo.png", (500, 200))):
+            image = Path("/app", name).read_bytes()
+            self.assertEqual(image[:8], b"\x89PNG\r\n\x1a\n")
+            self.assertEqual(struct.unpack(">II", image[16:24]), size)
 
     def test_the_release_workflow_can_raise_the_version(self):
         self.assertRegex(CONFIG, re.compile(r'^version: "\d+\.\d+\.\d+"$', re.M))
