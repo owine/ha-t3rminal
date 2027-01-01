@@ -104,7 +104,7 @@ Supervised by the base image's s6-overlay (`init: false`).
 | `config-access` | root | none | Applies and maintains file rules |
 | `ha-mcp` | `hamcp` | `127.0.0.1:7682` | Home Assistant tools |
 | `ha-gate` | `hagate` | a Unix socket for `t3` only | Passes on what the `ha` command asks of Supervisor, if `enable_ha_cli` is on |
-| `t3` | `t3` (uid 61000) | `127.0.0.1:3773`, or all interfaces when the port is enabled | T3 server |
+| `t3` | `t3` (uid 61000) | `127.0.0.1:3773`, or all interfaces when the port or `app_network_access` is on | T3 server |
 | `page` | root; its `t3` commands run as `t3` | `0.0.0.0:7680` | Sidebar page |
 
 Order: `init`, then `first-pass`, the first pass over `/config`, as a service that runs
@@ -274,7 +274,8 @@ command has a timeout, and a failure shows T3's message with a retry button.
 | `apt_packages` | `[]` | Extra Debian packages installed at each start |
 | `pip_packages` | `[]` | Extra Python packages, installed once and kept |
 
-Network: `3773/tcp`, off by default. When off, T3 listens on loopback only.
+Network: `3773/tcp`, off by default. When off, T3 listens on loopback only, unless
+`app_network_access` lets other apps reach it.
 
 Manifest values that matter for security:
 
