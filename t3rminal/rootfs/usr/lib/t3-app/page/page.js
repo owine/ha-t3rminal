@@ -40,7 +40,7 @@ let codeEnds = null; // performance.now() of that moment
 function hideCode() {
     codeEnds = null;
     $('code').hidden = true;
-    $('pair-link').textContent = '';
+    $('pair-link').textContent = $('pair-code').textContent = '';
     for (const id of ['pair-here', 'pair-app']) $(id).removeAttribute('href');
     drawCode(null);
     $('pair-button').textContent = 'Pair a device';
@@ -141,10 +141,11 @@ $('pair-button').addEventListener('click', async () => {
     try {
         const signal = AbortSignal.timeout(40_000); // T3's command may take 30 s
         const answer = await fetch('api/pair', { method: 'POST', headers: { 'X-T3rminal': '1' }, signal });
-        const { error, link, app, seconds, qr } = await answer.json();
+        const { error, link, app, code, seconds, qr } = await answer.json();
         if (!answer.ok) throw new Error(error);
         $('pair-link').textContent = $('pair-here').href = link;
         $('pair-app').href = app;
+        $('pair-code').textContent = code;
         drawCode(qr);
         codeEnds = asked + seconds * 1000;
         countDown();
