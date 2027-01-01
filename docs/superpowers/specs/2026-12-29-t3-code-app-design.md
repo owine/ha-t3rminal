@@ -119,7 +119,7 @@ or `pip_packages` only warns.
 
 `init` does the work that needs root or the Supervisor token:
 
-1. Reads the options, the host port given to 3773, and (third plan) the host's LAN address
+1. Reads the options, the host port given to 3773, and the host's LAN address
    from Supervisor, and writes what each service needs to files in `/run/t3-app`.
 2. Moves the Supervisor token to a file only root can read and removes it from
    `/run/s6/container_environment`. The services `ha-mcp` and `ha-gate` read that
@@ -166,7 +166,7 @@ Rules for the `t3` user, in order:
    permissions (such as a 600 SSH key) gets no entry. Adding one would widen its
    mode bits, and `ssh` rejects such keys. It gets the note `private`, so that moving it to
    a path whose option is `full` does not open it. The pass lists what it left alone for this
-   reason. The page's list (third plan) shows the YAML files and folders among it, except in
+   reason. The page's list shows the YAML files and folders among it, except in
    hidden folders.
 4. **Everything else** gets read and write, plus execute on folders and on files that
    are already executable. Folders get a default ACL so new files inherit it.
@@ -246,17 +246,28 @@ tell the user to link before the first agent works, or while none does that they
 
 - **Status:** T3 running or not, T3 Connect state (offline only after
   repeated failed checks), and the T3, Claude and Codex versions.
-- **Files agents cannot open** (third plan): the root-only YAML files and folders the last pass left
-  alone, with the command that opens them to agents. The page never changes them.
+- **Files agents cannot open:** the YAML files and folders in `/config` that only their owner can
+  read, except hidden ones and what is in hidden folders, which are mostly caches and keys. Up to 50,
+  those nearest to the top first, each with the command that opens it, and how many others stay
+  closed. The page never changes them. The command finds the file by its inode number: agents can
+  rename files, and put a link to a private key in the place of a listed one. They can also give a
+  key a harmless name, so the page says to look at a file before opening it. Control and direction
+  characters in names are shown as `?`.
 - **T3 Connect:** runs `t3 connect link --headless` and shows its sign-in link and
   code. When that succeeds, the page has s6 restart T3, because T3 reads a new link only
   at start. It warns first that running threads will pause and resume. Connecting takes
   about 25 seconds, so the page keeps checking for a minute before reporting a problem.
-- **Pair a device** (third plan): runs `t3 auth pairing create --base-url <address> --ttl 5m --json`
-  and shows the link and code. Shown only when the port is enabled. The address is
-  `external_url`, or else `http://<host LAN address>:<host port>`. Codes are never
-  logged. No QR code in the first version.
-- **Open T3** (third plan): links to the same address.
+- **Pair a device:** runs `t3 auth pairing create --ttl 5m --json` and shows a link, its QR code and
+  the time left. Agents can influence what that command prints, so the page takes only the code from
+  it, and builds the link itself from the user's address. `qrencode` draws the QR code, not as `t3` and
+  with the link on its standard input. The code is only in the answer to that request: not in the
+  status, which the page asks for every 3 seconds, and not in the log.
+- **Address of T3:** `external_url`, or else `http://<host LAN address>:<host port>` if the port is
+  enabled. If T3 listens for other apps only and `external_url` is empty, the page asks for it. If T3
+  listens on loopback only, there is nothing to pair with and the section is hidden.
+
+Supervisor lets only administrators open the page (`panel_admin`), so only they can get a code. If it
+says who the user is (`X-Remote-User-Groups`), the page checks that too before it changes anything.
 
 State-changing requests are POST and must come from the page's own origin. Every
 command has a timeout, and a failure shows T3's message with a retry button.
@@ -265,7 +276,7 @@ command has a timeout, and a failure shows T3's message with a retry button.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `external_url` (third plan) | empty | Address of T3 behind a reverse proxy, for the link and pairing. Empty uses the LAN address |
+| `external_url` | empty | Where devices reach T3, such as a Tailscale Service or a reverse proxy, for pairing from the page. Empty uses the LAN address |
 | `secrets_yaml_access` | `none` | `none` or `full` |
 | `storage_access` | `none` | same |
 | `database_access` | `none` | same |

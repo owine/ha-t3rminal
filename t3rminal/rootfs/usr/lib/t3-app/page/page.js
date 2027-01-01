@@ -10,6 +10,7 @@ const CONNECT = {
 
 const PATIENCE_MS = 10_000;
 let refreshing = false;
+let pairing = false;
 
 const $ = (id) => document.getElementById(id);
 
@@ -19,7 +20,76 @@ function show(id, text) {
     $(id).hidden = !shown;
 }
 
-function render({ versions, connect, link, rules }) {
+const count = (number, one, many) => `${number} ${number === 1 ? one : many}`;
+
+/** Draw rows of 0 and 1, with the empty border that scanners need. */
+function drawCode(rows) {
+    const size = (rows?.length ?? 0) + 8;
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', (rows ?? []).flatMap((row, y) =>
+        [...row].map((square, x) => (square === '1' ? `M${x + 4} ${y + 4}h1v1h-1z` : ''))).join(''));
+    $('qr').setAttribute('viewBox', `0 0 ${size} ${size}`);
+    $('qr').replaceChildren(path);
+    $('qr').style.display = rows ? '' : 'none';
+    $('scan').hidden = !rows;
+    $('no-scan').hidden = Boolean(rows);
+}
+
+let codeEnds = null; // performance.now() of that moment
+
+function hideCode() {
+    codeEnds = null;
+    $('code').hidden = true;
+    $('pair-link').textContent = '';
+    for (const id of ['pair-here', 'pair-app']) $(id).removeAttribute('href');
+    drawCode(null);
+    $('pair-button').textContent = 'Pair a device';
+}
+
+function countDown() {
+    if (codeEnds === null) return;
+    const left = Math.ceil((codeEnds - performance.now()) / 1000);
+    if (left <= 0) {
+        $('pair-status').textContent = 'The code expired.';
+        return hideCode();
+    }
+    $('left').textContent = left > 60 ? count(Math.ceil(left / 60), 'minute', 'minutes') : count(left, 'second', 'seconds');
+}
+
+function renderClosed({ entries, more, others }) {
+    const list = entries.map(({ path, command }) => {
+        const item = document.createElement('li');
+        const name = document.createElement('div');
+        name.textContent = path;
+        name.className = 'name';
+        const code = document.createElement('code');
+        code.textContent = command;
+        item.append(name, code);
+        return item;
+    });
+    // Only when something changed, or a selected command would lose its selection.
+    const text = JSON.stringify(entries);
+    if ($('closed-list').dataset.shown !== text) {
+        $('closed-list').replaceChildren(...list);
+        $('closed-list').dataset.shown = text;
+    }
+    $('closed-some').hidden = !entries.length;
+    show('closed-none', !entries.length && 'No YAML file or folder is closed to them by its permissions.');
+    show('closed-more', more && `There are ${more} more.`);
+    show('closed-others', others && `${count(others, 'other private file or folder stays', 'other private files and folders stay')}
+        closed too, such as keys and caches.`.replace(/\s+/g, ' '));
+}
+
+function render({ versions, connect, link, rules, address, closed }) {
+    $('pair').hidden = address.state === 'off';
+    $('pair-missing').hidden = address.state !== 'missing';
+    $('pair-ready').hidden = address.state !== 'ok';
+    if (address.state === 'ok') {
+        $('open').href = $('open').textContent = address.url;
+        $('plain').hidden = address.url.startsWith('https:');
+    }
+    $('pair-button').disabled = pairing || !versions.t3;
+    if (rules.seconds !== null) renderClosed(closed);
     $('t3').textContent = versions.t3 ? `Running, version ${versions.t3}` : 'Not running yet';
     $('claude').textContent = versions.claude ?? 'Unknown version';
     $('codex').textContent = versions.codex ?? 'Unknown version';
@@ -61,5 +131,34 @@ $('link-button').addEventListener('click', async () => {
     refresh();
 });
 
+$('pair-button').addEventListener('click', async () => {
+    pairing = $('pair-button').disabled = true;
+    hideCode();
+    show('pair-error', '');
+    $('pair-status').textContent = 'Making a code…';
+    const asked = performance.now();
+    try {
+        const signal = AbortSignal.timeout(40_000); // T3's command may take 30 s
+        const answer = await fetch('api/pair', { method: 'POST', headers: { 'X-T3rminal': '1' }, signal });
+        const { error, link, app, seconds, qr } = await answer.json();
+        if (!answer.ok) throw new Error(error);
+        $('pair-link').textContent = $('pair-here').href = link;
+        $('pair-app').href = app;
+        drawCode(qr);
+        codeEnds = asked + seconds * 1000;
+        countDown();
+        $('code').hidden = false;
+        $('code').focus({ preventScroll: true }); // the button lost it when it was disabled
+        $('pair-status').textContent = 'The code is ready.';
+        $('pair-button').textContent = 'Get a new code';
+    } catch (error) {
+        $('pair-status').textContent = '';
+        show('pair-error', `Could not make a code. ${error.name === 'Error' ? error.message : 'The app did not answer.'}`);
+    }
+    pairing = $('pair-button').disabled = false;
+});
+
+hideCode();
+setInterval(countDown, 1000);
 refresh();
 setInterval(refresh, 3000);

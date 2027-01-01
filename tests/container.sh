@@ -139,6 +139,16 @@ default() {
         "$(ingress "$page/api/status" | jq -r '[.versions.t3, .connect.state, .rules.ok] | join(" ")')"
     ingress -o /dev/null -X POST -H 'X-T3rminal: 1' "$page/api/connect"
     until_ok 20 sh -c "docker exec $p-supervisor curl -s $page/api/status | grep -q '\"waiting\"'"
+    check "it offers no pairing while T3 is closed" '{"state":"off"} 502' \
+        "$(address) $(pair -o /dev/null -w '%{http_code}')"
+    # Not with umask, which does not count in a folder with a default access list.
+    root python3 -c 'import os; os.open("/config/mine.yaml", os.O_CREAT, 0o600)'
+    root /command/s6-svc -r /run/service/config-access # its first pass is a full one
+    until_ok 20 sh -c "docker exec $p-supervisor curl -s $page/api/status | grep -q mine.yaml"
+    check "it lists a YAML file that agents cannot open" /config/mine.yaml \
+        "$(ingress "$page/api/status" | jq -r '.closed.entries[].path')"
+    root sh -c "$(ingress "$page/api/status" | jq -r '.closed.entries[0].command')"
+    check "and its command opens it" yes "$(until_ok 10 as_t3 cat /config/mine.yaml && echo yes)"
     check "it gets a T3 Connect sign-in link" https://accounts.t3.codes/device \
         "$(ingress "$page/api/status" | jq -r '.link.url // "" | split("?")[0]')"
 }
@@ -261,9 +271,28 @@ open() {
     done
     check "T3 is open to the network" 200 \
         "$(ingress -o /dev/null -w '%{http_code}' "http://$p-$name:3773/")"
+    check "the page uses the machine's address" '{"state":"ok","url":"http://192.0.2.7:3773"}' "$(address)"
     check "ha-mcp is off" "null off" "$(as_t3 sh -c 'jq -c .mcpServers /data/t3/userdata/settings.json 2>/dev/null || echo null
         curl -s http://127.0.0.1:7682/healthz || echo off' | xargs)"
     check "the extra package is there" /usr/bin/tree "$(root which tree)"
+}
+
+# pair: what the page answers when its button is pressed
+pair() { ingress "$@" -X POST -H 'X-T3rminal: 1' "http://$p-$name:7680/api/pair"; }
+# redeem CODE: the HTTP status when a device uses it, as T3's own client does
+redeem() {
+    root curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3773/oauth/token \
+        -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange -d "subject_token=$1" \
+        -d subject_token_type=urn:t3:params:oauth:token-type:environment-bootstrap \
+        -d requested_token_type=urn:ietf:params:oauth:token-type:access_token
+}
+address() { ingress "http://$p-$name:7680/api/status" | jq -c .address; }
+
+no_address() {
+    start
+    until_ok 90 t3_answers
+    check "the page asks for an address" '{"state":"missing"} 502' \
+        "$(address) $(pair -o /dev/null -w '%{http_code}')"
 }
 
 app_network() {
@@ -274,6 +303,17 @@ app_network() {
     check "but not ha-mcp, which runs" "200 closed" \
         "$(root curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7682/healthz) $(ingress \
             "http://$p-$name:7682/healthz" >/dev/null 2>&1 || echo closed)"
+    local answer code
+    answer=$(pair)
+    code=$(jq -r .code <<<"$answer")
+    check "the page makes a link to the address in the options" "https://t3.example.ts.net/pair#token=$code" \
+        "$(jq -r .link <<<"$answer")"
+    check "with a QR code" true "$(jq '.qr | length > 20' <<<"$answer")"
+    check "the running server knows the code" "1 200 401" "$(as_t3 t3 auth pairing list --json |
+        jq 'map(select(.label == "Sidebar page")) | length') $(redeem "$code") $(redeem "$code")"
+    check "the code is not in the log" 0 "$(docker logs "$p-$name" 2>&1 | grep -c "$code")"
+    check "other apps cannot ask for one" closed "$(docker run --rm --network "$p" --entrypoint curl t3rminal:test \
+        -sS -m 5 -X POST -H 'X-T3rminal: 1' "http://$p-$name:7680/api/pair" 2>/dev/null || echo closed)"
 }
 
 other_apps() {
@@ -401,7 +441,7 @@ no_app_rules() { apps=ro no_rules rw; }
 cleanup
 mkdir -p "$logs"
 docker network create --subnet 172.30.32.0/23 $p >/dev/null || exit 1
-all="default browser restarts slow_share takeover keeps restored open app_network other_apps ha_cli no_name pip bad_package no_supervisor no_rules no_app_rules"
+all="default browser restarts slow_share takeover keeps restored open app_network no_address other_apps ha_cli no_name pip bad_package no_supervisor no_rules no_app_rules"
 docker run --rm -v $p-sockets:/sockets --entrypoint bash t3rminal:test -c "cd /sockets && mkdir $all" || exit 1
 docker run -d --name $p-supervisor --network $p --network-alias supervisor --ip 172.30.32.2 \
     -v $p-sockets:/sockets -v "$PWD:/repo:ro" --entrypoint /opt/ha-mcp/.venv/bin/python \

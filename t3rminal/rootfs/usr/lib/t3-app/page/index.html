@@ -36,6 +36,43 @@
     <button id="link-button" type="button">Connect</button>
   </section>
 
+  <section id="pair" aria-labelledby="pair-title" hidden>
+    <h2 id="pair-title">Pair a device</h2>
+    <p id="pair-missing" hidden>To pair devices from here, enter the "Address of T3 Code" in this app's
+      options, and restart the app.</p>
+    <div id="pair-ready" hidden>
+      <p>Your devices reach T3 Code at <a id="open" target="_blank" rel="noopener noreferrer"></a>.
+        <span id="plain" hidden>This address is not encrypted, so use it only in a network you trust.</span></p>
+      <p>A paired device can control your agents, and through them Home Assistant.</p>
+      <p id="pair-status" role="status"></p>
+      <div id="code" tabindex="-1" role="group" aria-label="Pairing code" hidden>
+        <svg id="qr" role="img" aria-label="QR code with the pairing link"></svg>
+        <p><span id="scan">Scan this with the other device, best in the T3 Code app, or open</span><span
+          id="no-scan">Open</span> this link there:</p>
+        <p><code id="pair-link"></code></p>
+        <p>To pair this device: <a id="pair-app" target="_blank" rel="noopener noreferrer">open in the T3 Code
+          app</a>, or <a id="pair-here" target="_blank" rel="noopener noreferrer">open in the browser</a>.</p>
+        <p>It works once, for <span id="left"></span>. Show it to nobody else.</p>
+      </div>
+      <p id="pair-error" role="alert" hidden></p>
+      <button id="pair-button" type="button">Pair a device</button>
+    </div>
+  </section>
+
+  <section aria-labelledby="closed-title">
+    <h2 id="closed-title">Files agents cannot open</h2>
+    <p id="closed-none">Checking…</p>
+    <div id="closed-some" hidden>
+      <p>Only their owner may read these YAML files and folders in <code>/config</code>, so agents cannot. To
+        open one, run its command in a root shell on Home Assistant, such as the SSH app. It finds the file by
+        its number, even if it has moved. The file leaves this list within about a minute. Agents can rename files, so look at what is in one before you open it, and leave those closed that
+        hold passwords or keys.</p>
+      <ul id="closed-list"></ul>
+      <p id="closed-more" hidden></p>
+    </div>
+    <p id="closed-others" hidden></p>
+  </section>
+
   <footer>Not affiliated with, endorsed by or maintained by T3 Tools, Inc. T3 Code and T3 Connect are
     their trademarks.</footer>
 </main>

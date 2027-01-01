@@ -74,7 +74,7 @@ RUN echo "apt refresh: ${APT_REFRESH:-none}"; \
     apt-get update --error-on=any; apt-get upgrade -y; \
     apt-get install -y --no-install-recommends \
         ca-certificates curl git jq less libatomic1 openssh-client procps python3 python3-pip \
-        python3-venv ripgrep unzip \
+        python3-venv qrencode ripgrep unzip \
         # For T3's browser: DEBIAN_PACKAGES and FONT_PACKAGES in T3's source, and emoji.
         # T3 downloads Chrome itself, at first use, and checks it.
         # Without DejaVu, "sans-serif" and "serif" get a typewriter font.

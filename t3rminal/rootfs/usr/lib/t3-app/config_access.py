@@ -205,6 +205,7 @@ class Pass:
             0,
         )
         self.private_paths = []
+        self.closed = []  # for the page, see note_closed
         self.error_paths = []
         self.exposed_paths = []
         self.links = []
@@ -217,11 +218,29 @@ class Pass:
         path = os.path.join(path_of(fd) or "(a very long path)", name).rstrip("/")
         paths.append(path if len(path) <= 300 else f"...{path[-300:]}")
 
+    def note_closed(self, fd, info):
+        """Keep private YAML files and folders, because an agent may need those.
+
+        Hidden ones and what is in hidden folders are mostly caches and keys.
+        """
+        path = os.path.relpath(path_of(fd) or "/.", self.top)
+        folder = stat.S_ISDIR(info.st_mode)
+        if not (folder or path.lower().endswith((".yaml", ".yml"))):
+            return
+        if any(part.startswith(".") for part in path.split("/")):
+            return
+        self.closed.append({"path": path, "folder": folder, "inode": info.st_ino})
+
+    def closed_list(self):
+        """Those to show: the ones nearest to the top, because there can be very many."""
+        return sorted(self.closed, key=lambda e: (e["path"].count("/"), e["path"]))[:50]
+
     def run(self, root, names=None):
         """Go over the whole tree, or only over these entries directly inside it."""
         fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
         try:
             info = os.fstat(fd)
+            self.top = path_of(fd)
             if not self.other_apps:
                 self.set_access(fd, info, 7)  # an error on the root itself is the caller's
             self.children(fd, info.st_dev, frozenset(), names=names)
@@ -444,6 +463,7 @@ class Pass:
         if info.st_uid != T3_UID:
             self.counts["private"] += 1
             self.note(self.private_paths, fd)
+            self.note_closed(fd, info)
             self.record(fd, record | {PRIVATE})
         return True
 
@@ -529,7 +549,9 @@ def watch(root, full, state):
             run = Pass(full, look=changes and look)
             run.run(root)
             with open(f"{state}.new", "w") as file:
-                json.dump({"at": time.time(), **report(run, time.monotonic() - start)}, file)
+                closed = {"closed": run.closed_list(), "closed_count": len(run.closed)}
+                result = report(run, time.monotonic() - start)
+                json.dump({"at": time.time(), **result, **closed}, file)
             os.replace(f"{state}.new", state)
             if run.error_paths:
                 problem = f"cannot protect {', '.join(run.error_paths)}"

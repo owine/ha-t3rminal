@@ -30,7 +30,9 @@ You need Home Assistant OS on a 64-bit ARM or Intel/AMD machine, and Home Assist
   them. Make a backup first.
 - Other files with keys or passwords are open to agents unless only their owner has access.
   To close one, run `chmod 600` on it in the SSH app. Files and folders like that stay closed
-  whatever the options say. That goes for a private `.claude` folder too: Claude Code then
+  whatever the options say. The sidebar page lists the YAML files and folders among them, with the
+  command that opens each. A program that makes private files only through its `umask` does not
+  get them in `/config` and `/share`: there, set the mode itself, as `chmod 600` does. That goes for a private `.claude` folder too: Claude Code then
   says that its settings did not load.
 - "Access to other apps' folders" is off by default. When on, agents can read and change the
   configuration folders of all your other apps, in `/app_configs`. Many hold passwords under
@@ -120,12 +122,10 @@ T3rminal in both directions. T3rminal itself has no Tailscale in it.
 
 3. In Tailscale's admin console, turn on MagicDNS and HTTPS certificates, define the service, and
    approve the device for it.
-4. In a terminal in T3 Code, run this with your service's address and open the link it prints on
-   the device you want to add. The link works for 5 minutes and gives full control, so keep it private.
-
-   ```sh
-   t3 auth pairing create --ttl 5m --base-url https://t3rminal.<your tailnet>.ts.net
-   ```
+4. Enter the service's address, such as `https://t3rminal.<your tailnet>.ts.net`, as "Address of
+   T3 Code" in T3rminal's options and restart the app. Then open T3rminal from the sidebar, select
+   "Pair a device", and scan the code or open the link on the device you want to add. The link works
+   once, for 5 minutes, and gives full control, so keep it private.
 
 **Agents can reach other machines in your tailnet** by their address as soon as the Tailscale app
 runs with `userspace_networking` off. Limit which ones with Tailscale's access rules. Names such as
