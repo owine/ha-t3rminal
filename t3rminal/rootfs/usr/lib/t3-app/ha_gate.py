@@ -24,7 +24,7 @@ MAX_BODY = 1024 * 1024
 # No ".", "..", empty part or second spelling, so that Supervisor cannot read a path
 # differently from the rules. Of what `ha` escapes, only a space, brackets and a comma
 # may come, which are in the names of some logs and in no rule.
-PLAIN = re.compile(r"(?:/(?!\.{1,2}(?:/|$))(?:[A-Za-z0-9._:@+=~-]|%2[089C])+)+")
+PLAIN = re.compile(r"(?:/(?!\.{1,2}(?:/|$))(?:[A-Za-z0-9._:@+=~-]|%2[089C]|%5[BD])+)+")
 # Not Content-Type: it also says how to decode the body, and could make Supervisor read
 # another body than the one that was checked.
 PASSED_ON = ("Accept", "Range", "User-Agent")

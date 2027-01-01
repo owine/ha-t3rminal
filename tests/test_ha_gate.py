@@ -3,6 +3,7 @@ import socket
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -19,6 +20,11 @@ class Supervisor(BaseHTTPRequestHandler):
     def do_GET(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         self.server.seen.append((self.command, self.path, dict(self.headers), body))
+        if self.path == "/silent":
+            self.connection.settimeout(5)
+            self.server.hung_up = self.connection.recv(1) == b""
+            self.server.done.set()
+            return
         if self.path == "/core/logs/follow":
             self.send_response(200)
             self.send_header("Content-Type", "text/plain")
@@ -114,6 +120,7 @@ class Gate(unittest.TestCase):
         # As `ha` escapes "(udev-worker)" and "my, log".
         self.assertPasses("GET", "/host/logs/identifiers/%28udev-worker%29")
         self.assertPasses("GET", "/host/logs/identifiers/my%2C%20log")
+        self.assertPasses("GET", "/host/logs/identifiers/worker%5B1%5D")
 
     def test_refuses_home_assistants_own_api(self):
         for start in ("/core", "/homeassistant", "/v2/core", "/v2/homeassistant"):
@@ -128,7 +135,7 @@ class Gate(unittest.TestCase):
             "/core%2Fapi/states", "/core/%61pi/states", "/core/%2561pi", "//core/api",
             "/core/%2e%2e/api", "/core/%2E/api", "/core/info%2f..", "/core/info%2c",
             "/core/info%0a", "/core/info%2", "/core/info%", "/core/info%3Fa", "/core/info%23a",
-            "/core//api/states",
+            "/core%5C/api", "/core//api/states",
             "/core/./api", "/core/logs/../api/states", "/./core/api", "/../core/api", "/core/api;x",
             "/core\\api", "/core/api#x", "/core/info#x", "http://supervisor/core/api/states",
             "supervisor/core/api", "/addons/%73elf/stop", "/core/info/", "*", "/",
@@ -222,6 +229,15 @@ class Gate(unittest.TestCase):
         self.gate.supervisor = ("127.0.0.1", 1)
         status, answer = self.send("GET", "/core/info")
         self.assertEqual((status, json.loads(answer)["result"]), (502, "error"))
+
+    def test_hangs_up_when_the_client_stops_waiting_for_an_answer(self):
+        """`ha` has time limits of its own, so the gate needs none."""
+        client = self.connect(b"GET /silent HTTP/1.1\r\nHost: x\r\n\r\n")
+        while not self.supervisor.seen:
+            time.sleep(0.01)
+        client.close()
+        self.assertTrue(self.supervisor.done.wait(4))
+        self.assertTrue(self.supervisor.hung_up)
 
     def test_followed_log_arrives_at_once_and_ends_with_the_client(self):
         client = self.connect(b"GET /core/logs/follow HTTP/1.1\r\nHost: x\r\n\r\n")
