@@ -139,3 +139,23 @@ Run on 2026-12-30 with 0.4.0, installed as an update over 0.3.0.
 - A backup of the app stops it for some seconds (`backup: cold`), so agents must be idle for that too.
 - The test for the time the app needs to stop failed once on GitHub. Its limit measured the machine;
   now it is the 20 s after which the app kills T3.
+
+# Other apps' config folders
+
+Run on 2026-12-31 and 2027-01-01 with 0.5.0, installed as an update over 0.4.0. Four folders with 44
+entries in them, two of the folders empty.
+
+| Question | Result |
+|---|---|
+| Does `none` leave everything alone? | Yes. Only the top folder got an entry. As the agents' user, not even the names can be listed |
+| Does `full` open what it should? | Yes. All 18 ordinary files can be read and changed. The 7 entries that only their owner may read stay closed |
+| Does anything change for the apps? | No owner, no default ACL and no right of others changed. Both apps that keep files there were restarted and came back with all their devices. No app logged new errors about permissions |
+| Does an agent get there? | Yes. Claude Code, with `/app_configs` as its project, made a file, read it and deleted it |
+| How long was the app away? | Under a minute for the update, and a few seconds to switch the option on |
+
+## Found on the way
+
+- An app can make its lock folders anew at each start. Those had no entry for agents until the next
+  pass, which comes within a minute.
+- No folder held a `secrets.yaml`, so its rule was only tested in containers.
+- Home Assistant's SSH app has no `getfacl`. A Python script saved modes, owners and ACLs instead.

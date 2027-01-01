@@ -1,6 +1,6 @@
 # Other apps' config folders: implementation plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Agents can work in the config folders of all other apps when the user turns that on, and see nothing of them otherwise.
 
@@ -49,7 +49,7 @@
 
 ### Task 0: The design
 
-- [ ] **ASK**, then merge the branch `docs/more-access-design`, which holds the design and this plan.
+- [x] **ASK**, then merge the branch `docs/more-access-design`, which holds the design and this plan.
 
 ### Task 1: The rules
 
@@ -59,7 +59,7 @@ Branch `feat/app-configs` from `main`.
 - Modify: `t3rminal/rootfs/usr/lib/t3-app/config_access.py`
 - Test: `tests/test_config_access.py`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```diff
 diff --git a/tests/test_config_access.py b/tests/test_config_access.py
@@ -283,10 +283,10 @@ index 6e69abf..7802cbc 100644
      """The program that keeps running."""
 ```
 
-- [ ] **Step 2: See them fail.** Run: `tests/run.sh`
+- [x] **Step 2: See them fail.** Run: `tests/run.sh`
 Expected: `FAIL rules`, with 17 errors in `OtherApps`: `module 'config_access' has no attribute 'set_top'`.
 
-- [ ] **Step 3: Change the program**
+- [x] **Step 3: Change the program**
 
 ```diff
 diff --git a/t3rminal/rootfs/usr/lib/t3-app/config_access.py b/t3rminal/rootfs/usr/lib/t3-app/config_access.py
@@ -460,10 +460,10 @@ index db3d9a5..ce94f77 100644
          watch(args.root, args.full, args.watch)
 ```
 
-- [ ] **Step 4: See them pass.** Run: `tests/run.sh`
+- [x] **Step 4: See them pass.** Run: `tests/run.sh`
 Expected: `PASS rules`, `Ran 77 tests`, and `PASS` for the other suites.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add t3rminal/rootfs/usr/lib/t3-app/config_access.py tests/test_config_access.py
@@ -477,7 +477,7 @@ git commit -m "feat: add rules for other apps' folders"
 - Modify: `t3rminal/config.yaml`, `t3rminal/translations/en.yaml`, `t3rminal/Dockerfile`, `t3rminal/rootfs/usr/lib/t3-app/init`, `t3rminal/rootfs/usr/lib/t3-app/first-pass`
 - Test: `tests/container.sh`, `tests/stub_supervisor.py`
 
-- [ ] **Step 1: Write the failing checks**
+- [x] **Step 1: Write the failing checks**
 
 ```diff
 diff --git a/tests/container.sh b/tests/container.sh
@@ -565,10 +565,10 @@ index 6ae1a60..d122c9f 100644
  }
 ```
 
-- [ ] **Step 2: See them fail.** Run: `tests/container.sh default other_apps no_app_rules`
+- [x] **Step 2: See them fail.** Run: `tests/container.sh default other_apps no_app_rules`
 Expected: `FAIL` for "agents cannot see other apps' folders", in `other_apps`, and for "the app stops".
 
-- [ ] **Step 3: Add the folder, the option and its text**
+- [x] **Step 3: Add the folder, the option and its text**
 
 ```diff
 diff --git a/t3rminal/Dockerfile b/t3rminal/Dockerfile
@@ -629,7 +629,7 @@ index 07c91b4..0ad7aec 100644
      name: Home Assistant tools
 ```
 
-- [ ] **Step 4: Close the folder at the start, and open it from a service**
+- [x] **Step 4: Close the folder at the start, and open it from a service**
 
 ```diff
 diff --git a/t3rminal/rootfs/etc/s6-overlay/s6-rc.d/app-configs-access/dependencies.d/first-pass b/t3rminal/rootfs/etc/s6-overlay/s6-rc.d/app-configs-access/dependencies.d/first-pass
@@ -687,10 +687,10 @@ index 4172824..967bad3 100755
  if bashio::var.has_value "$port"; then
 ```
 
-- [ ] **Step 5: See everything pass.** Run side by side: `tests/container.sh`, `tests/run.sh`, `tests/lint.sh`
+- [x] **Step 5: See everything pass.** Run side by side: `tests/container.sh`, `tests/run.sh`, `tests/lint.sh`
 Expected: 72 `PASS`, no `FAIL`; all suites pass; the linters print nothing.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add -A t3rminal tests
@@ -702,7 +702,7 @@ git commit -m "feat: add an option for other apps' config folders"
 **Files:**
 - Modify: `README.md`, `docs/superpowers/specs/2026-12-29-t3-code-app-design.md`
 
-- [ ] **Step 1: Describe it.** The clean-up commands were run in Home Assistant's Alpine image: no entry of T3rminal's user is left, other users' entries stay, and all modes are as before, also of files that were made private in between.
+- [x] **Step 1: Describe it.** The clean-up commands were run in Home Assistant's Alpine image: no entry of T3rminal's user is left, other users' entries stay, and all modes are as before, also of files that were made private in between.
 
 `````diff
 diff --git a/README.md b/README.md
@@ -767,7 +767,7 @@ index cc00edd..dbaa4ed 100644
  | `homeassistant_api` | `true` | `ha-mcp` |
 `````
 
-- [ ] **Step 2: Check and commit**
+- [x] **Step 2: Check and commit**
 
 ```bash
 tests/lint.sh
@@ -776,23 +776,23 @@ git commit -am "docs: describe access to other apps' folders"
 
 ### Task 4: Pull request
 
-- [ ] **Step 1: ASK.** Then push and open the pull request "feat: add an option for other apps' config folders" with `Closes #16`.
-- [ ] **Step 2:** Both "Test" jobs run the checks with `apparmor.txt`. Expected: the four required checks pass.
-- [ ] **Step 3: ASK**, then merge, and wait for the tests on `main`.
+- [x] **Step 1: ASK.** Then push and open the pull request "feat: add an option for other apps' config folders" with `Closes #16`.
+- [x] **Step 2:** Both "Test" jobs run the checks with `apparmor.txt`. Expected: the four required checks pass.
+- [x] **Step 3: ASK**, then merge, and wait for the tests on `main`.
 
 ### Task 5: Release 0.5.0
 
-- [ ] **Step 1:** Check that `ha-mcp` on `main` has the version of the user's `ha_mcp_tools` component and of Claude Terminal (10.0.0 on 2026-12-30). If not, stop and ask.
-- [ ] **Step 2: ASK.** Then publish the draft `v0.5.0` and wait for the Publish workflow.
+- [x] **Step 1:** Check that `ha-mcp` on `main` has the version of the user's `ha_mcp_tools` component and of Claude Terminal (10.0.0 on 2026-12-30). If not, stop and ask.
+- [x] **Step 2: ASK.** Then publish the draft `v0.5.0` and wait for the Publish workflow.
 
 ### Task 6: On the real Home Assistant
 
-- [ ] **Step 1: ASK.** Note the modes, owners and ACLs in the apps' config folders, without file contents: `getfacl -R -P -p /addon_configs` as root, kept in a file on the user's machine. Make a backup of T3rminal, which stops it for some seconds, and update it. Agents must be idle for both.
-- [ ] **Step 2:** With the option at `none`: only the top folder has an entry for user 61000, and nothing below it changed.
-- [ ] **Step 3: ASK.** Set the option to `full` and restart T3rminal. In the log: no line that starts with `config-access:` and names `/app_configs`. Show the user any that appears.
-- [ ] **Step 4:** All other apps still run and log no new errors about permissions. **ASK**, then restart the apps that have files in these folders, one after the other, and see that each starts.
-- [ ] **Step 5:** The user adds an app's folder as a project in T3 and lets an agent change a harmless file in it.
-- [ ] **Step 6:** Record the results in `docs/superpowers/specs/2026-12-29-trial-results.md`, without names of apps or files, and tick this plan.
+- [x] **Step 1: ASK.** Note the modes, owners and ACLs in the apps' config folders, without file contents: `getfacl -R -P -p /addon_configs` as root, kept in a file on the user's machine. Make a backup of T3rminal, which stops it for some seconds, and update it. Agents must be idle for both. (The SSH app has no `getfacl`, so a Python script saved and could restore the same.)
+- [x] **Step 2:** With the option at `none`: only the top folder has an entry for user 61000, and nothing below it changed.
+- [x] **Step 3: ASK.** Set the option to `full` and restart T3rminal. In the log: no line that starts with `config-access:` and names `/app_configs`. Show the user any that appears.
+- [x] **Step 4:** All other apps still run and log no new errors about permissions. **ASK**, then restart the apps that have files in these folders, one after the other, and see that each starts.
+- [x] **Step 5:** The user adds an app's folder as a project in T3 and lets an agent change a harmless file in it.
+- [x] **Step 6:** Record the results in `docs/superpowers/specs/2026-12-29-trial-results.md`, without names of apps or files, and tick this plan.
 
 If an app does not start in Step 4: set the option to `none`, stop T3rminal, and bring back the saved list with `setfacl --restore=<file>`. This was tried in Alpine and restores modes, owners and ACLs exactly. It reports an error for each listed file that is gone by then, and still restores the rest. Start T3rminal, which closes the top again, restart the app, and tell the user.
 
