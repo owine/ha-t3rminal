@@ -97,8 +97,8 @@ could add code to `/config` that Home Assistant runs after a restart. If another
 `/config` as root, an agent could also leave a Git hook that runs at the next commit.
 
 **Other files with passwords or keys** are open to agents. To close one, run `chmod 600` on it in a
-root shell, such as the SSH app. It then stays closed, whatever the options say. This goes for folders
-too: with a private `.claude` folder, Claude Code says that its settings did not load.
+root shell, such as the SSH app, or `chmod 700` on a folder. It then stays closed, whatever the
+options say. With a private `.claude` folder, Claude Code says that its settings did not load.
 
 **To open such a file**, look at "Files agents cannot open" on the app's page. It lists private YAML
 files and folders, each with the command that opens it.
@@ -156,8 +156,9 @@ of Home Assistant. Tailscale SSH spares you from giving agents a private key.
 Nobody has tried this with T3rminal yet. Please tell us how it went.
 
 If the proxy is an app on the same Home Assistant, turn on "T3 Code for other apps" and use
-`http://3c37b926-t3rminal:3773` as its target. If it runs on another machine, open port 3773 instead.
-Enter the proxy's address as "Address of T3 Code".
+`http://3c37b926-t3rminal:3773` as its target, with the host name from the "Info" tab. If it runs on
+another machine, open port 3773 instead and use this machine's address. Enter the proxy's address as
+"Address of T3 Code".
 
 The proxy must pass on WebSockets. With **Traefik**, T3 Code's own apps also need the header below:
 without it, they
