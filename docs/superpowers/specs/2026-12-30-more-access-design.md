@@ -198,6 +198,7 @@ refuses. It has no options that loosen this.
 
 **To check before the plan:** how many of the user's apps are left. If the ones they want to work in
 are not among them, the helper is not worth building like this, and the user decides again.
+Counted on 2027-01-01: at most 5 of 19, what they mount not yet checked.
 
 **Who may use it.** Only T3rminal, which signs each request. It makes its key at first start, keeps
 the private part from agents, and writes the public part into the helper's options, which its role
