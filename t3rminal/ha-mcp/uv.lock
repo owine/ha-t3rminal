@@ -4,14 +4,14 @@ requires-python = "==3.14.*"
 
 [[package]]
 name = "aiofile"
-version = "3.14.1"
+version = "3.14.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "caio" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ef/46/d7ba21371295a6917e40183f79322f204a0fd528e507716863499cef761f/aiofile-3.14.1.tar.gz", hash = "sha256:a9da415f3a70d0c76909f67db1d34abb433803fbc2b34cfbadfab87e7aa814e4", size = 27214, upload-time = "2027-01-01T15:34:30.074Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/4a/59/436be871300158afc55d5d6f1747139ddd37edfd94f2f60221d2a40e234b/aiofile-3.14.2.tar.gz", hash = "sha256:b654c2995294042dc953b0c67cdfc69f3d7d65ad90b2e356f3232c938afec8b2", size = 31337, upload-time = "2027-01-01T16:44:23.203Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/bf/25/66004d9fcf3e2b8c77cdc2932165e934af06e95a1b6fc1c164c64111e065/aiofile-3.14.1-py3-none-any.whl", hash = "sha256:41dafb7173f5466dabb1fcb88e50b02626f902cb8796fcfae5681db6fd8ff390", size = 23047, upload-time = "2027-01-01T15:34:28.752Z" },
+    { url = "https://files.pythonhosted.org/packages/ff/02/19600de702ec2356ee25748c0a2d5fd528452af5c85bc83d7326e05d6d14/aiofile-3.14.2-py3-none-any.whl", hash = "sha256:176d0d9a920cbf091f485939d914fbb1231e54951305af1a2e7599feaf081da1", size = 25434, upload-time = "2027-01-01T16:44:22.075Z" },
 ]
 
 [[package]]
