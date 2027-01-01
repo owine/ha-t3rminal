@@ -34,6 +34,12 @@ ENTRY = struct.Struct("<HHI")
 IN_ATTRIB, IN_MOVED_TO, IN_CREATE, IN_Q_OVERFLOW = 0x4, 0x80, 0x100, 0x4000
 EVENT = struct.Struct("iIII")
 FULL_PASS_SECONDS = 60
+# How long to leave a new or changed entry alone before t3 gets access. Programs often make
+# a file first and take away the rights of others after that. A chmod between our look at
+# the mode and our change would be lost, and a private file open. Full passes do not wait:
+# with one a minute this is very rare there, and they give access to files that change all
+# the time.
+SETTLE_SECONDS = 2
 # Without a limit, an agent could stop this program with a very deep folder.
 MAX_DEPTH = 200
 # How many entries may delay a protected one that was just replaced.
@@ -187,10 +193,20 @@ class Pass:
     - where others have nothing, t3 gets no more than the group. The mode would look
       wider otherwise, and some programs refuse to start then.
     The folder itself is left alone.
+
+    Entries that changed less than `settle` seconds ago get no new access. `early` then has
+    the names directly inside the tree that they are, or are in, to look at again.
     """
 
     def __init__(
-        self, full=(), dry_run=False, look=None, shallow=False, config=True, other_apps=False
+        self,
+        full=(),
+        dry_run=False,
+        look=None,
+        shallow=False,
+        config=True,
+        other_apps=False,
+        settle=0,
     ):
         self.full = frozenset(full)
         self.dry_run = dry_run
@@ -198,6 +214,9 @@ class Pass:
         self.shallow = shallow
         self.config = config
         self.other_apps = other_apps
+        self.settle = settle
+        self.early = set()
+        self.branch = None  # the entry directly inside the tree that the pass is in
         self.visited = 0
         self.counts = dict.fromkeys(
             ("seen", "changed", "protected", "private", "kept_denied", "skipped")
@@ -240,6 +259,8 @@ class Pass:
                 raise
         for name in names:
             self.visited += 1
+            if depth == 0:
+                self.branch = name
             if self.look and self.visited % ENTRIES_BETWEEN_LOOKS == 0:
                 self.look()
             try:
@@ -454,6 +475,10 @@ class Pass:
         inherit = stat.S_ISDIR(info.st_mode) and not self.other_apps
         if inherit and read_acl(fd, DEFAULT) != wanted:
             names.append(DEFAULT)
+        age = time.time() - info.st_ctime
+        if names and perms and self.branch is not None and 0 <= age < self.settle:
+            self.early.add(self.branch)
+            return
         if names:
             self.counts["changed"] += 1
         if not self.dry_run:
@@ -517,7 +542,8 @@ def watch(root, full, state):
         names, changes.urgent = changes.urgent, set()
         if names:
             try:
-                Pass(full, shallow=True).run(root, names)
+                # Entries that are too new get a second look: their names are in changes.names.
+                Pass(full, shallow=True, settle=SETTLE_SECONDS).run(root, names)
             except OSError:
                 changes.lost = True  # the next full pass reports it
 
@@ -525,6 +551,7 @@ def watch(root, full, state):
     while True:
         start = time.monotonic()
         problem = None
+        early, again = set(), 0  # what to look at again, and when
         try:
             run = Pass(full, look=changes and look)
             run.run(root)
@@ -542,16 +569,25 @@ def watch(root, full, state):
             if not changes:
                 time.sleep(left)
                 break
+            if early:
+                left = min(left, max(0, again - time.monotonic()))
             look(0 if changes.names else left)
+            if early and time.monotonic() >= again:
+                changes.names |= early
+                early = set()
             if changes.lost:
                 changes.lost = False
                 break
             names, changes.names = changes.names, set()
             if names:
                 try:
-                    Pass(full, look=look).run(root, names)
+                    run = Pass(full, look=look, settle=SETTLE_SECONDS)
+                    run.run(root, names)
                 except OSError:
                     break  # the full pass reports it
+                if run.early:
+                    again = again if early else time.monotonic() + SETTLE_SECONDS
+                    early |= run.early
 
 
 def set_top(root, perms):

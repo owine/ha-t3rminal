@@ -1022,6 +1022,22 @@ class Watch(Tree):
         self.assertIn("secrets.yaml", passes[1])
         self.assertEqual((passes[0], passes[2:]), (None, [None]))
 
+    def test_a_file_made_private_right_after_it_was_made_stays_private(self):
+        """Many programs make a file first and then run chmod, while the rules look at it."""
+        self.watch("--full=secrets")
+        # Key files take another way through the rules, and stay private even with this option.
+        files = [self.root / f"{n}.{'key' if n % 2 else 'yaml'}" for n in range(3000)]
+        for number, path in enumerate(files):
+            os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o644))
+            if number % 3:
+                time.sleep(number % 7 * 0.0001)
+            path.chmod(0o600)
+            if number % 100 == 99:
+                time.sleep(0.05)
+        self.write("shared.yaml", "a\n")
+        self.eventually(lambda: self.t3("echo b >>shared.yaml")[0])
+        self.assertEqual([p.name for p in files if p.stat().st_mode & 0o077], [])
+
     def test_a_new_folder_is_handled_with_its_contents(self):
         self.watch()
         outside = Path(tempfile.mkdtemp(dir="/work"))
