@@ -21,6 +21,7 @@ import yaml
 FULL = ("secrets_yaml_access", "storage_access", "database_access")
 CHANGES = {
     "open": {**dict.fromkeys(FULL, "full"), "enable_ha_mcp": False, "apt_packages": ["tree"]},
+    "app_network": {"app_network_access": True},
     "bad_package": {"apt_packages": ["no-such-package"], "pip_packages": ["six==0.0.0"]},
     "ha_cli": {"enable_ha_cli": True},
     "no_name": {"enable_ha_cli": True},

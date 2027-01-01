@@ -21,7 +21,7 @@ if [ "$app_configs" = full ]; then
     bashio::log.warning "Agents can read and change other apps' configuration folders"
 fi
 port=$(bashio::app.port 3773)
-if bashio::var.has_value "$port"; then
+if bashio::var.has_value "$port" || bashio::config.true app_network_access; then
     echo 0.0.0.0 >"$run/t3-host"
 else
     echo 127.0.0.1 >"$run/t3-host"
