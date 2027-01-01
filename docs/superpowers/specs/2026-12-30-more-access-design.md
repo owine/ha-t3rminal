@@ -171,6 +171,11 @@ private keys, and an access rule that limits which machines Home Assistant may r
 host's network, resolves and reaches T3rminal's host name; pairing and WebSockets through Tailscale
 Serve; that a container reaches a tailnet address. If the first fails, the second way remains.
 
+**Tested on 2027-01-01:** an agent in T3rminal reached another machine by its tailnet address, without
+any change to the app. By name it did not work: the answer was the empty address (`0.0.0.0`, `::`). The
+Tailscale app's documentation has a setting for that, `ha dns options --servers
+dns://100.100.100.100`, which applies to all of Home Assistant. Not tried yet. The other two are open.
+
 ## Part 4: the helper app
 
 A second app in this repository, working title "Container Access for T3rminal (Unofficial)", with an

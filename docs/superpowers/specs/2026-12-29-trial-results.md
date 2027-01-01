@@ -159,3 +159,16 @@ entries in them, two of the folders empty.
   pass, which comes within a minute.
 - No folder held a `secrets.yaml`, so its rule was only tested in containers.
 - Home Assistant's SSH app has no `getfacl`. A Python script saved modes, owners and ACLs instead.
+
+# The `ha` command
+
+Run on 2027-01-01 with 0.6.0, `enable_ha_cli` on. The user updated the app, and an agent ran the commands.
+
+| Question | Result |
+|---|---|
+| Does `ha` reach the real Supervisor through the gate? | Yes. `ha core info`, `ha core logs --lines 5` and `ha core check` (44 s) worked |
+| Does the gate refuse what it should? | Yes. `ha apps stop self` and a full restore were refused, each with its reason |
+| Does the log show what agents do? | Yes. It lists the check and both refusals |
+
+Not tried there: `ha` while Home Assistant is down, and a log that is followed. The container test
+covers the second with an imitated Supervisor.
