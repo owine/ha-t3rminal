@@ -277,8 +277,9 @@ open() {
     check "the extra package is there" /usr/bin/tree "$(root which tree)"
 }
 
-# pair: what the page answers when its button is pressed
-pair() { ingress "$@" -X POST -H 'X-T3rminal: 1' "http://$p-$name:7680/api/pair"; }
+# pair: what the page answers when its button is pressed. The page waits as long: T3's command
+# is slow while all scenarios run.
+pair() { ingress -m 40 "$@" -X POST -H 'X-T3rminal: 1' "http://$p-$name:7680/api/pair"; }
 # redeem CODE: the HTTP status when a device uses it, as T3's own client does
 redeem() {
     root curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3773/oauth/token \
