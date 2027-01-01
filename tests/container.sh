@@ -192,13 +192,14 @@ restarts() {
         "$(root pgrep -cf '^t3 serve') $([ "$(t3_pid)" != "$before" ] && echo yes)"
     stops_in_time
 }
-# After 20 s the app kills T3 (t3/timeout-kill), which then cannot save its threads. A
-# shorter limit would only measure the machine: all scenarios at once keep it busy.
+# After 20 s the app kills T3 (t3/timeout-kill), which then cannot save its threads, and s6
+# always waits 3 s at the end. So from 23 s on, T3 was killed. A shorter limit would only
+# measure the machine: all scenarios at once keep it busy.
 stops_in_time() {
     local stopping=$SECONDS
     docker stop -t 30 "$p-$name" >/dev/null
     stopping=$((SECONDS - stopping))
-    check "the app stops in time" yes "$([ "$stopping" -lt 20 ] && echo yes || echo "$stopping s")"
+    check "the app stops in time" yes "$([ "$stopping" -lt 23 ] && echo yes || echo "$stopping s")"
 }
 
 slow_share() {
