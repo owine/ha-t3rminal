@@ -397,6 +397,18 @@ test('the command opens the file that was listed, and nothing that took its plac
     }
 });
 
+test('on a slow machine, each attempt to add /config waits for the one before', async () => {
+    const folder = fakeT3(':');
+    writeFileSync(join(folder, 'up'), '');
+    const slow = readFileSync(join(folder, 't3'), 'utf8').replace('"project add") ', '"project add") sleep 0.4; ');
+    writeFileSync(join(folder, 't3'), slow);
+    const t3 = new T3({ firstRun: join(folder, 'done') });
+    t3.addConfig(30);
+    await until(() => existsSync(join(folder, 'done')));
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    assert.equal(readFileSync(join(folder, 'added'), 'utf8').trim().split('\n').length, 1);
+});
+
 test('only the ingress proxy may connect, and only the page may change things', async () => {
     assert.ok(isIngress('172.30.32.2') && isIngress('::ffff:172.30.32.2'));
     assert.ok(!isIngress('172.30.33.4') && !isIngress('127.0.0.1') && !isIngress(undefined));

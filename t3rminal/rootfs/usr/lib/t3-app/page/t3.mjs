@@ -133,6 +133,17 @@ export class T3 {
         return true;
     }
 
+    /**
+     * Try until it worked. Each attempt waits for the one before: a slow machine would
+     * otherwise run more and more of them at once, and a late one could add the project
+     * again after the user removed it.
+     */
+    addConfig(every) {
+        setTimeout(async () => {
+            if (!(await this.firstRun())) this.addConfig(every);
+        }, every);
+    }
+
     /** Start a check of T3 Connect, unless one is running. It can take half a minute. */
     async checkConnect() {
         if (this.#checking || uptime() - this.#checkedAt < CHECK_EVERY_MS) return;

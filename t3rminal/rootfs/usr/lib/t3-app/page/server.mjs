@@ -95,7 +95,5 @@ if (import.meta.main) {
         console.error(`page: ${error.message}`);
         process.exit(PORT_TAKEN);
     });
-    const timer = setInterval(async () => {
-        if (await t3.firstRun()) clearInterval(timer);
-    }, 5000);
+    t3.addConfig(5000);
 }
