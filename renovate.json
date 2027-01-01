@@ -59,11 +59,11 @@
       "semanticCommitType": "feat"
     },
     {
-      "description": "ha-mcp works best with its companion component in Home Assistant at the same version, and other apps can share that component. So a person decides when to update it",
+      "description": "ha-mcp needs its companion component in Home Assistant at the same version, and that one is offered within hours. So wait one day, not for a weekday or the other updates. The shared rules decide on automerge: patch and minor yes, major no",
       "matchPackageNames": ["ha-mcp"],
       "groupName": "ha-mcp",
-      "automerge": false,
-      "addLabels": ["needs-review"]
+      "minimumReleaseAge": "1 day",
+      "schedule": ["at any time"]
     },
     {
       "description": "The :node preset lets .nvmrc or package.json do the waiting, and this repository has neither",
