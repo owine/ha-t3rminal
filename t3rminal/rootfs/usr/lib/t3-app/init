@@ -29,11 +29,25 @@ fi
 ha_mcp=off
 if bashio::config.true enable_ha_mcp; then ha_mcp=on; fi
 echo "$ha_mcp" >"$run/ha-mcp"
+ha_cli=off
+if bashio::config.true enable_ha_cli; then
+    # The gate protects this app by its name, so without the name there is no gate.
+    # bashio can also give "null".
+    slug=$(bashio::app.slug)
+    if [[ $slug =~ ^[a-z0-9]+_t3rminal$ ]]; then
+        ha_cli=on
+        echo "$slug" >"$run/slug"
+        bashio::log.warning "Agents can use the ha command"
+    else
+        bashio::log.warning "Could not read this app's name, so the ha command stays off"
+    fi
+fi
+echo "$ha_cli" >"$run/ha-cli"
 packages=$(bashio::config apt_packages)
 bashio::config pip_packages >"$run/pip-packages"
 
 # 2. The base image leaves the token where every user can read it. Only the
-# ha-mcp service may have it.
+# services ha-mcp and ha-gate may have it.
 (umask 077 && printf %s "$SUPERVISOR_TOKEN" >"$run/supervisor-token")
 rm -f /run/s6/container_environment/{SUPERVISOR,HASSIO}_TOKEN
 unset SUPERVISOR_TOKEN HASSIO_TOKEN

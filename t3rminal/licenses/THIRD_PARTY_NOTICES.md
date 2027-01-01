@@ -17,6 +17,7 @@ between you and Anthropic, under the terms at
 | [Codex](https://github.com/openai/codex) | Apache-2.0 | `codex-LICENSE`, `codex-NOTICE` |
 | [cloudflared](https://github.com/cloudflare/cloudflared) | Apache-2.0 | `cloudflared-LICENSE` |
 | [GitHub CLI](https://github.com/cli/cli) | MIT | `github-cli-LICENSE` |
+| [Home Assistant CLI](https://github.com/home-assistant/cli) | Apache-2.0 | `ha-cli-LICENSE` |
 | [uv](https://github.com/astral-sh/uv) | Apache-2.0 or MIT | `uv-LICENSE-APACHE`, `uv-LICENSE-MIT` |
 | [Node.js](https://nodejs.org) and npm | MIT, Artistic-2.0 and others | `/opt/node/LICENSE`, `/opt/node/lib/node_modules/npm/LICENSE` |
 | [ha-mcp](https://github.com/homeassistant-ai/ha-mcp) and Python packages | MIT and others | `licenses` folders in `/opt/ha-mcp/.venv/lib/python3.14/site-packages/*.dist-info` |

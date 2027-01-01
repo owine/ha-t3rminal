@@ -93,6 +93,9 @@ default() {
     for file in secrets.yaml packages/secrets.yaml .storage/auth home-assistant_v2.db; do
         check "agents cannot read $file" denied "$(as_t3 cat "$file" 2>/dev/null || echo denied)"
     done
+    check "the ha command is off, and says so" "ha: off. 1" \
+        "$(as_t3 sh -c 'ha core info 2>&1; echo $?' | sed 's/ The user.*//' | xargs)"
+    check "without a gate" "" "$(root sh -c 'ls -d /run/t3-app/ha 2>/dev/null; pgrep -f "[h]a_gate.py"')"
     check "agents cannot see other apps' folders" denied "$(as_t3 ls /app_configs 2>/dev/null || echo denied)"
     check "Git works in repositories below /config" /config/packages "$(root git init -q /config/packages &&
         as_t3 git -C /config/packages rev-parse --show-toplevel)"
@@ -283,6 +286,54 @@ other_apps() {
         'ls /app_configs && ! cat /app_configs/esphome/secrets.yaml' && echo yes)"
 }
 
+ha_cli() {
+    start
+    until_ok 90 t3_answers
+    until_ok 20 as_t3 ha core info
+    check "agents can use ha" "version: 2026.12.4" "$(as_t3 ha core info)"
+    check "also from T3, whose environment names Supervisor's socket" 2026.12.4 "$(as_t3 env \
+        SUPERVISOR_SOCKET=/run/supervisor/api/supervisor.sock ha core info --raw-json | jq -r .data.version)"
+    check "a log that is followed arrives line by line" "line 0" \
+        "$(as_t3 timeout 2 ha core logs --follow 2>&1 | head -n 1)"
+    check "it restarts Home Assistant" 0 "$(as_t3 ha core restart --no-progress >/dev/null; echo $?)"
+    for command in "apps stop self" "apps stop 0a1b2c3d_t3rminal" "apps uninstall 0a1b2c3d_t3rminal" \
+        "mounts add x --type nfs --server nas --path /backups --usage share" \
+        "backups restore 1234abcd" "backups restore 1234abcd --app 0a1b2c3d_t3rminal" \
+        "supervisor options --debug=true"; do
+        # shellcheck disable=SC2086
+        check "but not: ha $command" "1 refused" \
+            "$(as_t3 ha $command --no-progress >"$logs/ha" 2>&1; echo $?) $(grep -o 'T3rminal refuses' "$logs/ha" | sed 's/.* //; s/refuses/refused/')"
+    done
+    check "it restores another app" 0 \
+        "$(as_t3 ha backups restore 1234abcd --app core_ssh --no-progress >/dev/null; echo $?)"
+    check "it follows a log whose name needs escaping" "line 0" "$(as_t3 timeout 2 \
+        ha host logs --identifier "(udev-worker)" --follow 2>&1 | head -n 1)"
+    # Docker can be late with the last lines.
+    until_ok 10 sh -c "docker logs $p-supervisor 2>&1 | grep -q 'restore/partial.*core_ssh'"
+    check "Supervisor got only what the rules allow" \
+        'POST /backups/1234abcd/restore/partial {"addons": ["core_ssh"]} POST /core/restart' \
+        "$(docker logs "$p-supervisor" 2>&1 | grep -oE '^got POST .*' | sed 's/^got //; s/ *$//' | sort -u | paste -sd ' ' -)"
+    local gate='curl -s -o /dev/null -w "%{http_code}" --unix-socket /run/t3-app/ha/socket http://x/core/info'
+    check "the gate is for agents only" "200 000" "$(as_t3 sh -c "$gate") $(docker exec -u hamcp "$p-$name" sh -c "$gate")"
+    check "and runs as its own user" hagate "$(root bash -c 'ps -o user= -p "$(pgrep -f "[h]a_gate.py")"')"
+    local search='grep -rsl "stub-[t]oken" /run /etc /tmp /var /data /config
+        cat /proc/*/environ /proc/*/cmdline 2>/dev/null | tr "\0" "\n" | grep "stub-[t]oken"'
+    check "t3 cannot find the token" "" "$(as_t3 bash -c "$search")"
+    check "the log names what was changed and refused" "POST /core/restart refused: POST /addons/self/stop" \
+        "$(docker logs "$p-$name" 2>&1 | grep -oE '^\[ha\] (POST /core/restart|refused: POST /addons/self/stop)$' | sed 's/^.ha. //' | sort -u | xargs)"
+    # In workspace-write, Codex's own sandbox lets no program open a socket.
+    check "Codex with full access can use ha" "version: 2026.12.4" "$(as_t3 timeout 30 codex sandbox \
+        -c 'sandbox_mode="danger-full-access"' -- ha core info 2>/dev/null)"
+    stops_in_time
+}
+
+no_name() {
+    start
+    until_ok 90 t3_answers
+    check "ha stays off if the app cannot learn its own name" "1 yes" \
+        "$(as_t3 ha core info >/dev/null 2>&1; echo $?) $(t3_answers >/dev/null && echo yes)"
+}
+
 pip() {
     start
     until_ok 120 t3_answers || { echo "FAIL  T3 does not answer"; return; }
@@ -335,7 +386,7 @@ no_app_rules() { apps=ro no_rules rw; }
 cleanup
 mkdir -p "$logs"
 docker network create --subnet 172.30.32.0/23 $p >/dev/null || exit 1
-all="default browser restarts slow_share takeover keeps restored open other_apps pip bad_package no_supervisor no_rules no_app_rules"
+all="default browser restarts slow_share takeover keeps restored open other_apps ha_cli no_name pip bad_package no_supervisor no_rules no_app_rules"
 docker run --rm -v $p-sockets:/sockets --entrypoint bash t3rminal:test -c "cd /sockets && mkdir $all" || exit 1
 docker run -d --name $p-supervisor --network $p --network-alias supervisor --ip 172.30.32.2 \
     -v $p-sockets:/sockets -v "$PWD:/repo:ro" --entrypoint /opt/ha-mcp/.venv/bin/python \

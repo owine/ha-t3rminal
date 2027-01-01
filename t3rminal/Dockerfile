@@ -36,6 +36,11 @@ ARG GH_ARM64="cli/cli v2.108.0 46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b7
 RUN release gh.tgz "$GH_AMD64" "$GH_ARM64"; \
     tar --no-same-owner -xzf gh.tgz -C /usr/local --strip-components=1 --wildcards '*/bin/gh'; gh --version
 
+FROM fetch AS ha
+ARG HA_AMD64="home-assistant/cli 6.2.0 ab21ef90a4f3b1f3425a81f10555b87cb94aa6ddc00651924af02f82dd0898a6 ha_amd64"
+ARG HA_ARM64="home-assistant/cli 6.2.0 3ab09aeb4d11b359759ce298133de509eeba7e8a02193256652c3e1d6934480f ha_aarch64"
+RUN release ha "$HA_AMD64" "$HA_ARM64"; install -D -m 755 ha /usr/local/libexec/ha; /usr/local/libexec/ha --help >/dev/null
+
 # These come from their makers' own images.
 FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS node
 FROM cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4 AS cloudflared
@@ -90,14 +95,16 @@ COPY --from=claude /usr/local/bin/claude /usr/local/bin/
 # T3 Connect needs cloudflared on PATH.
 COPY --from=cloudflared --chown=0:0 /usr/local/bin/cloudflared /usr/local/bin/
 COPY --from=gh /usr/local/bin/gh /usr/local/bin/
+COPY --from=ha /usr/local/libexec/ha /usr/local/libexec/
 COPY --from=uv /uv /uvx /usr/local/bin/
 RUN ln -s /opt/t3/t3 /opt/codex/bin/codex /opt/node/bin/node /opt/node/bin/npm \
         /opt/node/bin/npx /usr/local/bin/; \
     # Not 1000, the first user of most systems: the rules take what belongs to t3
     # for the work of agents, and a copied /config can belong to 1000.
-    groupadd --gid 61000 t3; groupadd --gid 61001 hamcp; \
+    groupadd --gid 61000 t3; groupadd --gid 61001 hamcp; groupadd --gid 61002 hagate; \
     useradd --uid 61000 --gid t3 --no-create-home --home-dir /data/home --shell /bin/bash t3; \
-    useradd --uid 61001 --gid hamcp --no-create-home --home-dir /data/ha-mcp --shell /usr/sbin/nologin hamcp
+    useradd --uid 61001 --gid hamcp --no-create-home --home-dir /data/ha-mcp --shell /usr/sbin/nologin hamcp; \
+    useradd --uid 61002 --gid hagate --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin hagate
 
 COPY licenses/ /usr/share/licenses/t3rminal/
 COPY rootfs/ /

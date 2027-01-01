@@ -1,0 +1,8 @@
+#!/bin/sh
+# The real program is in /usr/local/libexec. It gets no token: see ha_gate.py.
+if [ "$(cat /run/t3-app/ha-cli 2>/dev/null)" != on ]; then
+    echo 'ha: off. The user can turn on "Home Assistant command" in the options of T3rminal.' >&2
+    exit 1
+fi
+# Supervisor sets this to its own socket, which is for root only.
+SUPERVISOR_SOCKET=/run/t3-app/ha/socket exec /usr/local/libexec/ha "$@"
