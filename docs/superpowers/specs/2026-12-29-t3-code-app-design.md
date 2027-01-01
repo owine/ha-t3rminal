@@ -262,7 +262,9 @@ tell the user to link before the first agent works, or while none does that they
   the time left. Agents can influence what that command prints, so the page takes only the code from
   it, and builds the link itself from the user's address. `qrencode` draws the QR code, not as `t3` and
   with the link on its standard input. The code is only in the answer to that request: not in the
-  status, which the page asks for every 3 seconds, and not in the log.
+  status, which the page asks for every 3 seconds, and not in the log. On a computer the page also
+  has a link that opens T3's desktop app. T3's phone app opens no pairing links, so that nobody can
+  send it to their own server. There, the page says to copy the link and paste it into the app.
 - **Address of T3:** `external_url`, or else `http://<host LAN address>:<host port>` if the port is
   enabled. If T3 listens for other apps only and `external_url` is empty, the page asks for it. If T3
   listens on loopback only, there is nothing to pair with and the section is hidden.

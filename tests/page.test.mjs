@@ -65,7 +65,7 @@ function fakeT3(link, status = 'echo \'{"desired": true}\'') {
     chmodSync(folder, 0o777); // commands run as t3
     writeFileSync(join(folder, 'curl'),
         `#!/bin/bash\n[ -e ${folder}/up ] && id -u >${folder}/user && echo '{"serverVersion":"1.2.3"}'\n`, { mode: 0o755 });
-    writeFileSync(join(folder, 's6-svc'), `#!/bin/bash\necho "$*" >${folder}/restarted\n`, { mode: 0o755 });
+    writeFileSync(join(folder, 's6-svc'), `#!/bin/bash\necho "$*" >${folder}/restarting\nmv ${folder}/restarting ${folder}/restarted\n`, { mode: 0o755 });
     writeFileSync(join(folder, 't3'),
         `#!/bin/bash\necho $$ >>${folder}/pids; { id -u; id -g; id -G; env; } >${folder}/who\ncase "$1 $2" in "connect link") ${link} ;; "connect status") ${status} ;;`
         + ` "auth pairing") echo "$*" >>${folder}/asked; cat ${folder}/code.json ;;`

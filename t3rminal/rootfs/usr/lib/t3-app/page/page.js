@@ -41,8 +41,9 @@ function hideCode() {
     codeEnds = null;
     $('code').hidden = true;
     $('pair-link').textContent = $('pair-code').textContent = '';
-    for (const id of ['pair-here', 'pair-app']) $(id).removeAttribute('href');
+    for (const link of document.querySelectorAll('.pair-here, #pair-app')) link.removeAttribute('href');
     drawCode(null);
+    $('copy-button').textContent = 'Copy link';
     $('pair-button').textContent = 'Pair a device';
 }
 
@@ -143,7 +144,8 @@ $('pair-button').addEventListener('click', async () => {
         const answer = await fetch('api/pair', { method: 'POST', headers: { 'X-T3rminal': '1' }, signal });
         const { error, link, app, code, seconds, qr } = await answer.json();
         if (!answer.ok) throw new Error(error);
-        $('pair-link').textContent = $('pair-here').href = link;
+        $('pair-link').textContent = link;
+        for (const here of document.querySelectorAll('.pair-here')) here.href = link;
         $('pair-app').href = app;
         $('pair-code').textContent = code;
         drawCode(qr);
@@ -158,6 +160,18 @@ $('pair-button').addEventListener('click', async () => {
         show('pair-error', `Could not make a code. ${error.name === 'Error' ? error.message : 'The app did not answer.'}`);
     }
     pairing = $('pair-button').disabled = false;
+});
+
+$('copy-button').addEventListener('click', async () => {
+    let copied = true;
+    try {
+        await navigator.clipboard.writeText($('pair-link').textContent);
+    } catch { // over plain HTTP there is none, and a browser can refuse
+        getSelection().selectAllChildren($('pair-link'));
+        copied = document.execCommand('copy');
+    }
+    $('pair-status').textContent = copied ? 'Link copied.' : 'The link is selected. Copy it from there.';
+    $('copy-button').textContent = copied ? 'Copied' : 'Copy the selected link';
 });
 
 hideCode();
