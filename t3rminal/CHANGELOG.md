@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.8.0](https://github.com/owine/ha-t3rminal/compare/v0.7.0...v0.8.0) (2027-01-01)
+
+**1 feature · 2 bug fixes**
+
+### ✨ Features
+
+- pair devices and list closed files on the sidebar page ([#47](https://github.com/owine/ha-t3rminal/issues/47))
+
+### 🐛 Bug Fixes
+
+- let attempts to add /config wait for each other ([#50](https://github.com/owine/ha-t3rminal/issues/50))
+- keep files private that are made private right after they were made ([#48](https://github.com/owine/ha-t3rminal/issues/48))
+
 ## [0.7.0](https://github.com/owine/ha-t3rminal/compare/v0.6.0...v0.7.0) (2027-01-01)
 
 **1 feature · 1 bug fix**
