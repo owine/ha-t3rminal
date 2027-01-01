@@ -22,6 +22,15 @@ class Config(unittest.TestCase):
         self.assertRegex(CONFIG, re.compile(r'^version: "\d+\.\d+\.\d+"$', re.M))
         self.assertEqual(Path("/app/CHANGELOG.md").read_text().splitlines()[0], "# Changelog")
 
+    def test_the_documentation_names_every_option(self):
+        texts = Path("/app/translations/en.yaml").read_text()
+        names = re.findall(r"^    name: (.+)$", texts, re.M)
+        options = CONFIG.split("\noptions:\n")[1].split("\nschema:")[0]
+        options = re.findall(r"^  (\w+):", options, re.M)
+        self.assertEqual(len(names), len(options))
+        docs = Path("/app/DOCS.md").read_text()
+        self.assertEqual([name for name in names if name not in docs], [])
+
     def test_backups_leave_out_the_downloaded_browser(self):
         data = PurePath("/data/apps/data/0a1b2c3d_t3rminal/t3")
         excluded = re.findall(r'^  - "(\*_[^"]+)"$', CONFIG, re.M)
