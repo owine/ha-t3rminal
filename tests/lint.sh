@@ -9,7 +9,7 @@ dockerfile() { hadolint t3rminal/Dockerfile; }
 shell() {
     shellcheck tests/*.sh t3rminal/build/release \
         t3rminal/rootfs/usr/lib/t3-app/{init,first-pass,share-access,log-filter} \
-        t3rminal/rootfs/etc/s6-overlay/s6-rc.d/*/{run,finish}
+        t3rminal/rootfs/etc/s6-overlay/s6-rc.d/*/{run,finish} t3rminal/rootfs/usr/local/bin/*
 }
 python() { ruff check -q .; }
 yaml() { yamllint -c .yamllint.yml t3rminal repository.yaml .github; }

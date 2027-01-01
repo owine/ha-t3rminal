@@ -125,6 +125,11 @@ default() {
     until_ok 30 root test -e /data/t3-app/first-run-done
     check "/config is a project" "already exists" "$(as_t3 t3 project add /config 2>&1 | grep -o 'already exists')"
 
+    # T3 takes its own variables out of the environment of its terminals.
+    check "t3 in a terminal of T3 finds the running server" "1 no" "$(docker exec -u t3 -e HOME=/data/home \
+        "$p-$name" bash -c 't3 auth pairing create --label from-terminal >/dev/null
+            t3 auth pairing list --base-dir /data/t3 | grep -c from-terminal; ls -d ~/.t3 2>/dev/null || echo no' | xargs)"
+
     # The page
     local page="http://$p-$name:7680"
     check "the page opens from ingress" 200 "$(ingress -o /dev/null -w '%{http_code}' "$page/")"

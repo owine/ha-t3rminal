@@ -1,0 +1,6 @@
+#!/bin/bash
+# T3 takes its own variables out of the environment of its terminals. Without this one,
+# `t3` makes a second, empty data folder there, and the running server knows nothing of
+# what is done in it. Not for root, which must not work in a folder that agents control.
+if [ "$(id -u)" = 61000 ]; then export T3CODE_HOME=${T3CODE_HOME:-/data/t3}; fi
+exec -a t3 /opt/t3/t3 "$@"
