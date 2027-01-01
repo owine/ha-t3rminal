@@ -172,3 +172,19 @@ Run on 2027-01-01 with 0.6.0, `enable_ha_cli` on. The user updated the app, and 
 
 Not tried there: `ha` while Home Assistant is down, and a log that is followed. The container test
 covers the second with an imitated Supervisor.
+
+# Tailscale
+
+Run on 2027-01-01 with 0.6.0 and 0.7.0, with the Tailscale app 0.32.3 for Home Assistant.
+
+| Question | Result |
+|---|---|
+| Can T3 be reached through a Tailscale Service? | Yes, with HTTPS. A device paired through it and stays connected |
+| Without a port on the network? | Yes, with `app_network_access` on and `http://3c37b926-t3rminal:3773` as the service's target |
+| Is T3 then closed to the network? | Yes. The machine refuses port 3773, and answers on its other ports |
+| Do agents reach other machines in the tailnet? | By address, without any change. By name not, because Home Assistant's DNS does not ask Tailscale's |
+
+## Found on the way
+
+- In T3's terminals, `t3` used a data folder of its own, so the server refused pairing codes made
+  there. Fixed in 0.7.0.

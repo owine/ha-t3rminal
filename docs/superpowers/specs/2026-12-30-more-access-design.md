@@ -176,8 +176,7 @@ any change to the app. By name it did not work: the answer was the empty address
 Tailscale app's documentation has a setting for that, `ha dns options --servers
 dns://100.100.100.100`, which applies to all of Home Assistant. Not tried yet.
 The host's network finds T3rminal by its host name, and pairing through a Tailscale Service with
-HTTPS works. That was with port 3773 open and `127.0.0.1` as the target. The host name as the target
-is still to be tried.
+HTTPS works, with the host name as the target and port 3773 closed (0.7.0).
 
 ## Part 4: the helper app
 
