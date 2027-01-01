@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.1](https://github.com/owine/ha-t3rminal/compare/v0.5.0...v0.5.1) (2027-01-01)
+
+**2 dependency updates**
+
+### 📦 Dependencies
+
+- update dependency ha-mcp to v10.0.1 ([#32](https://github.com/owine/ha-t3rminal/issues/32))
+- update dependency anthropics/claude-code to v2.1.358 ([#31](https://github.com/owine/ha-t3rminal/issues/31))
+
 ## [0.5.0](https://github.com/owine/ha-t3rminal/compare/v0.4.0...v0.5.0) (2026-12-31)
 
 **1 feature**
