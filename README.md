@@ -102,7 +102,8 @@ T3rminal in both directions. T3rminal itself has no Tailscale in it.
 **To reach T3 Code over your tailnet**, instead of or besides T3 Connect:
 
 1. In T3rminal's options, turn on "T3 Code for other apps" and restart the app. All your other apps
-   can then reach T3 Code, but your network cannot. Leave port 3773 empty.
+   can then reach T3 Code, but your network cannot. Leave port 3773 empty: a port there opens T3 Code
+   to your whole home network too, without encryption.
 2. In the Tailscale app's options, give the device a tag under `advertise_tags`, add a service and
    restart the app. A tag changes which of your Tailscale access rules apply to the device.
 
@@ -113,6 +114,9 @@ T3rminal in both directions. T3rminal itself has no Tailscale in it.
        protocol: https
        port: 443
    ```
+
+   `3c37b926-t3rminal` is T3rminal's host name if you installed it from this repository. Its page in
+   Home Assistant shows the name. As a local app it is `local-t3rminal`.
 
 3. In Tailscale's admin console, turn on MagicDNS and HTTPS certificates, define the service, and
    approve the device for it.

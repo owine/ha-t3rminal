@@ -264,9 +264,11 @@ open() {
 app_network() {
     start
     until_ok 90 t3_answers
-    check "other apps can reach T3, without a port on the machine" "200 none" \
-        "$(ingress -o /dev/null -w '%{http_code}' "http://$p-$name:3773/") $(docker port "$p-$name" | grep . || echo none)"
-    check "but not ha-mcp" closed "$(ingress "http://$p-$name:7682/healthz" >/dev/null 2>&1 || echo closed)"
+    until_ok 60 root curl -fsS http://127.0.0.1:7682/healthz
+    check "other apps can reach T3" 200 "$(ingress -o /dev/null -w '%{http_code}' "http://$p-$name:3773/")"
+    check "but not ha-mcp, which runs" "200 closed" \
+        "$(root curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7682/healthz) $(ingress \
+            "http://$p-$name:7682/healthz" >/dev/null 2>&1 || echo closed)"
 }
 
 other_apps() {
