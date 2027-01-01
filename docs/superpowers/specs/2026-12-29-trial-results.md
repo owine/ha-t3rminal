@@ -188,3 +188,16 @@ Run on 2027-01-01 with 0.6.0 and 0.7.0, with the Tailscale app 0.32.3 for Home A
 
 - In T3's terminals, `t3` used a data folder of its own, so the server refused pairing codes made
   there. Fixed in 0.7.0.
+
+# The sidebar page with pairing
+
+Run on 2027-01-01 with 0.8.0, `external_url` set to the address of a Tailscale Service and port 3773 closed.
+
+| Question | Result |
+|---|---|
+| Does the page make a code that works? | Yes. A phone paired with the link, pasted into T3 Code's app |
+| Does the app link open T3's phone app? | It opens the app, but with "Route not found". Its source has no route for pairing links, on purpose. The page then got a button to copy the link instead (#52) |
+| Can a user who is not an administrator open the page? | No. Home Assistant says "You do not have permission to open this app." |
+
+Not tried yet: scanning the QR code, the link for the browser, the app link on a computer, and the list
+of closed files.
