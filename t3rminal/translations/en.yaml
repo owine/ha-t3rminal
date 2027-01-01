@@ -28,6 +28,13 @@ configuration:
     description: >-
       Give agents ha-mcp, a set of tools that can see and control Home Assistant
       as an administrator. The file options above do not limit these tools.
+  enable_ha_cli:
+    name: Home Assistant command
+    description: >-
+      Give agents the "ha" command, which also works while Home Assistant is
+      down. With it they can read all logs and other apps' options, which often
+      hold passwords, install and remove apps, restore or delete backups, and
+      restart or shut down the machine. It cannot change or stop T3rminal.
   apt_packages:
     name: Extra Debian packages
     description: Installed each time the app starts.

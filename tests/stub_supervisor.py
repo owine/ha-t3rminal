@@ -3,6 +3,8 @@
 tests/container.sh runs it in a container at 172.30.32.2, the real one's address,
 so that container can also play the ingress proxy. As the real one does, it gives
 each app a socket of its own that only root may open, and knows the app by it.
+Over HTTP it knows the app by its token, which is the same for all here, and prints
+what arrives.
 The options are config.yaml's own, changed as below for the scenario of that name.
 """
 
@@ -10,7 +12,8 @@ import json
 import os
 import socketserver
 import threading
-from http.server import BaseHTTPRequestHandler
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import yaml
@@ -19,6 +22,8 @@ FULL = ("secrets_yaml_access", "storage_access", "database_access")
 CHANGES = {
     "open": {**dict.fromkeys(FULL, "full"), "enable_ha_mcp": False, "apt_packages": ["tree"]},
     "bad_package": {"apt_packages": ["no-such-package"], "pip_packages": ["six==0.0.0"]},
+    "ha_cli": {"enable_ha_cli": True},
+    "no_name": {"enable_ha_cli": True},
     "other_apps": {"app_configs_access": "full"},
     "pip": {"pip_packages": ["cowsay==6.1"]},
 }
@@ -33,8 +38,14 @@ class Handler(BaseHTTPRequestHandler):
         app = Path(self.server.server_address).parent.name
         data = {
             "/addons/self/options/config": {**defaults, **CHANGES.get(app, {})},
-            "/addons/self/info": {"network": {"3773/tcp": PORTS.get(app)}},
+            "/addons/self/info": {
+                "slug": "0a1b2c3d_t3rminal" if app != "no_name" else None,
+                "network": {"3773/tcp": PORTS.get(app)},
+            },
         }.get(self.path)
+        self.answer(data)
+
+    def answer(self, data):
         payload = json.dumps({"result": "ok" if data else "error", "data": data}).encode()
         self.send_response(200 if data else 404)
         self.send_header("Content-Type", "application/json")
@@ -46,10 +57,34 @@ class Handler(BaseHTTPRequestHandler):
         return self.server.server_address
 
 
+class OverHTTP(Handler):
+    def do_GET(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()
+        if self.headers.get("Authorization") != "Bearer stub-token":
+            self.answer(None)
+            return
+        print("got", self.command, self.path, body, flush=True)
+        if self.path.endswith("/follow"):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.end_headers()
+            for line in range(100):
+                self.wfile.write(f"line {line}\n".encode())
+                time.sleep(0.2)
+            return
+        self.answer({"version": "2026.12.4"} if not self.path.startswith("/core/api") else None)
+
+    do_POST = do_DELETE = do_GET
+
+    def address_string(self):
+        return self.client_address[0]
+
+
 for folder in Path("/sockets").iterdir():
     if folder.name != "no_supervisor":
         path = str(folder / "supervisor.sock")
         server = socketserver.ThreadingUnixStreamServer(path, Handler)
         os.chmod(path, 0o600)
         threading.Thread(target=server.serve_forever).start()
+threading.Thread(target=ThreadingHTTPServer(("", 80), OverHTTP).serve_forever).start()
 print("ready", flush=True)
