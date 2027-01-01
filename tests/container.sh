@@ -266,6 +266,16 @@ open() {
     check "the extra package is there" /usr/bin/tree "$(root which tree)"
 }
 
+app_network() {
+    start
+    until_ok 90 t3_answers
+    until_ok 60 root curl -fsS http://127.0.0.1:7682/healthz
+    check "other apps can reach T3" 200 "$(ingress -o /dev/null -w '%{http_code}' "http://$p-$name:3773/")"
+    check "but not ha-mcp, which runs" "200 closed" \
+        "$(root curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7682/healthz) $(ingress \
+            "http://$p-$name:7682/healthz" >/dev/null 2>&1 || echo closed)"
+}
+
 other_apps() {
     start
     until_ok 90 t3_answers
@@ -391,7 +401,7 @@ no_app_rules() { apps=ro no_rules rw; }
 cleanup
 mkdir -p "$logs"
 docker network create --subnet 172.30.32.0/23 $p >/dev/null || exit 1
-all="default browser restarts slow_share takeover keeps restored open other_apps ha_cli no_name pip bad_package no_supervisor no_rules no_app_rules"
+all="default browser restarts slow_share takeover keeps restored open app_network other_apps ha_cli no_name pip bad_package no_supervisor no_rules no_app_rules"
 docker run --rm -v $p-sockets:/sockets --entrypoint bash t3rminal:test -c "cd /sockets && mkdir $all" || exit 1
 docker run -d --name $p-supervisor --network $p --network-alias supervisor --ip 172.30.32.2 \
     -v $p-sockets:/sockets -v "$PWD:/repo:ro" --entrypoint /opt/ha-mcp/.venv/bin/python \

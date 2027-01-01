@@ -94,6 +94,47 @@ You need Home Assistant OS on a 64-bit ARM or Intel/AMD machine, and Home Assist
   find /addon_configs -user 61000 -exec chown -h root:root {} +
   ```
 
+## Tailscale
+
+The [Tailscale app](https://github.com/hassio-addons/app-tailscale) for Home Assistant works with
+T3rminal in both directions. T3rminal itself has no Tailscale in it.
+
+**To reach T3 Code over your tailnet**, instead of or besides T3 Connect:
+
+1. In T3rminal's options, turn on "T3 Code for other apps" and restart the app. All your other apps
+   can then reach T3 Code, but your network cannot. Leave port 3773 empty: a port there opens T3 Code
+   to your whole home network too, without encryption.
+2. In the Tailscale app's options, give the device a tag under `advertise_tags`, add a service and
+   restart the app. A tag changes which of your Tailscale access rules apply to the device.
+
+   ```yaml
+   services:
+     - name: svc:t3rminal
+       target: http://3c37b926-t3rminal:3773
+       protocol: https
+       port: 443
+   ```
+
+   `3c37b926-t3rminal` is T3rminal's host name if you installed it from this repository. Its page in
+   Home Assistant shows the name. As a local app it is `local-t3rminal`.
+
+3. In Tailscale's admin console, turn on MagicDNS and HTTPS certificates, define the service, and
+   approve the device for it.
+4. In a terminal in T3 Code, run this with your service's address and open the link it prints on
+   the device you want to add. The link works for 5 minutes and gives full control, so keep it private.
+
+   ```sh
+   t3 auth pairing create --ttl 5m --base-url https://t3rminal.<your tailnet>.ts.net
+   ```
+
+**Agents can reach other machines in your tailnet** by their address as soon as the Tailscale app
+runs with `userspace_networking` off. Limit which ones with Tailscale's access rules. Names such as
+`<machine>.<your tailnet>.ts.net` work only if Home Assistant asks Tailscale's DNS, which changes
+lookups for all of Home Assistant: see "DNS" in the Tailscale app's documentation. Tailscale SSH
+spares you from giving agents a private key.
+
+## Development
+
 To try a change on Home Assistant, copy the `t3rminal` folder into its folder for local apps
 (`local_apps`, or `addons` in some file-sharing apps) and remove the `image` line from
 `config.yaml`. Home Assistant then builds the image itself.

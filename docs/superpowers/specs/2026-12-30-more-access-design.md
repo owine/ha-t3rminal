@@ -174,7 +174,10 @@ Serve; that a container reaches a tailnet address. If the first fails, the secon
 **Tested on 2027-01-01:** an agent in T3rminal reached another machine by its tailnet address, without
 any change to the app. By name it did not work: the answer was the empty address (`0.0.0.0`, `::`). The
 Tailscale app's documentation has a setting for that, `ha dns options --servers
-dns://100.100.100.100`, which applies to all of Home Assistant. Not tried yet. The other two are open.
+dns://100.100.100.100`, which applies to all of Home Assistant. Not tried yet.
+The host's network finds T3rminal by its host name, and pairing through a Tailscale Service with
+HTTPS works. That was with port 3773 open and `127.0.0.1` as the target. The host name as the target
+is still to be tried.
 
 ## Part 4: the helper app
 

@@ -60,6 +60,7 @@ options:
   app_configs_access: none
   enable_ha_mcp: true
   enable_ha_cli: false
+  app_network_access: false
   apt_packages: []
   pip_packages: []
 schema:
@@ -69,6 +70,7 @@ schema:
   app_configs_access: list(none|full)
   enable_ha_mcp: bool
   enable_ha_cli: bool
+  app_network_access: bool
   apt_packages:
     - match(^[a-z0-9][a-z0-9+.-]+$)
   pip_packages: # a name, extras and a version, but no option, file or address

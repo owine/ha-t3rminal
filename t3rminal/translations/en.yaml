@@ -35,6 +35,12 @@ configuration:
       down. With it they can read all logs and other apps' options, which often
       hold passwords, install and remove apps, restore or delete backups, and
       restart or shut down the machine. It cannot change or stop T3rminal.
+  app_network_access:
+    name: T3 Code for other apps
+    description: >-
+      Let the other apps on this Home Assistant reach T3 Code, such as the
+      Tailscale app, without opening a port to your network. Whoever connects
+      still has to pair first.
   apt_packages:
     name: Extra Debian packages
     description: Installed each time the app starts.
