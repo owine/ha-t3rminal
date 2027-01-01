@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.7.0](https://github.com/owine/ha-t3rminal/compare/v0.6.0...v0.7.0) (2027-01-01)
+
+**1 feature · 1 bug fix**
+
+### ✨ Features
+
+- let other apps reach T3 without a port on the network ([#45](https://github.com/owine/ha-t3rminal/issues/45))
+
+### 🐛 Bug Fixes
+
+- let t3 find the running server in T3's terminals ([#46](https://github.com/owine/ha-t3rminal/issues/46))
+
 ## [0.6.0](https://github.com/owine/ha-t3rminal/compare/v0.5.1...v0.6.0) (2027-01-01)
 
 **1 feature**
