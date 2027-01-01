@@ -163,13 +163,17 @@ $('pair-button').addEventListener('click', async () => {
 });
 
 $('copy-button').addEventListener('click', async () => {
+    const link = $('pair-link').textContent;
+    const current = () => $('pair-link').textContent === link; // or there is a new code by now
     let copied = true;
     try {
-        await navigator.clipboard.writeText($('pair-link').textContent);
+        await navigator.clipboard.writeText(link);
     } catch { // over plain HTTP there is none, and a browser can refuse
+        if (!current()) return;
         getSelection().selectAllChildren($('pair-link'));
         copied = document.execCommand('copy');
     }
+    if (!current()) return;
     $('pair-status').textContent = copied ? 'Link copied.' : 'The link is selected. Copy it from there.';
     $('copy-button').textContent = copied ? 'Copied' : 'Copy the selected link';
 });

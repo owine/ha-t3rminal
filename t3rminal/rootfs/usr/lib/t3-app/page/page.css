@@ -18,7 +18,5 @@ code, .name { white-space: pre-wrap; }
 #code:focus { outline: none; } /* it gets the focus so that screen readers read on there */
 /* T3 Code's phone app does not open pairing links, so that nobody can send it to their own server. */
 .phone { display: none; }
-@media (pointer: coarse) {
-  .phone { display: block; }
-  .computer { display: none; }
-}
+@media (any-pointer: coarse) { .phone { display: block; } } /* also a tablet with a mouse */
+@media (pointer: coarse) { .computer { display: none; } }
