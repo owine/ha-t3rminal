@@ -132,8 +132,11 @@ class Gate(BaseHTTPRequestHandler):
             raise Refused("the body is too long")
         return self.rfile.read(int(length))
 
-    def pass_on(self, body, target=None):
-        """Send the request to Supervisor and its answer back. Returns the answer's status."""
+    def pass_on(self, body, target=None, keep=None):
+        """Send the request to Supervisor and its answer back. Returns the answer's status.
+
+        An answer with the status `keep` does not go back: the caller has to answer.
+        """
         headers = {name: self.headers[name] for name in self.passed_on if name in self.headers}
         for name, value in self.headers.items():
             if name.lower().startswith(self.passed_on_prefixes):
@@ -159,6 +162,8 @@ class Gate(BaseHTTPRequestHandler):
         finally:
             upstream.close()  # the response keeps its own hold on the connection
         with response:
+            if response.status == keep:
+                return keep
             self.send_response(response.status)
             for name in ("Content-Type", "Content-Length", "Mcp-Session-Id"):
                 if name in response.headers:

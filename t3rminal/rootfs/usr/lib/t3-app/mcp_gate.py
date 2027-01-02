@@ -26,6 +26,10 @@ ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")  # goes into a path
 # to 127.0.0.1. Browsers then add Origin or that name; the agents' programs do neither.
 HOST = re.compile(r"(127\.0\.0\.1|localhost)(:[0-9]{1,5})?")
 TOOL = re.compile(r"[A-Za-z0-9_.-]{1,128}")
+NO_INTEGRATION = (
+    'Home Assistant has no MCP server yet. Add the integration "Model Context Protocol Server"'
+    " there."
+)
 
 
 def tool_sets(supervisor, token):
@@ -82,19 +86,25 @@ class McpGate(Gate):
             message = None
         if not isinstance(message, dict):
             return self.answer(400, "Send one JSON object.")
-        target = TARGET
-        if single:
-            try:
-                target = f"{TARGET}/{self.server.find(slug)}"
-            except NotFound as reason:
-                return self.answer(reason.args[1], f"{reason.args[0]}.")
         if message.get("method") == "tools/call":
             params = message.get("params")
             name = params.get("name") if isinstance(params, dict) else None
             known = isinstance(name, str) and TOOL.fullmatch(name)
             print(f"tool: {name if known else '(odd name)'}", flush=True)
-        if self.pass_on(json.dumps(message).encode(), target) == 404:
-            self.server.explain_404(slug if single else None, target)
+        body = json.dumps(message).encode()
+        if not single:
+            status = self.pass_on(body, TARGET)
+        else:
+            try:
+                known_id = self.server.find(slug)
+                status = self.pass_on(body, f"{TARGET}/{known_id}", keep=404)
+                if status == 404:  # it did nothing, so it can be sent again
+                    known_id = self.server.find(slug, known_id)
+                    status = self.pass_on(body, f"{TARGET}/{known_id}")
+            except NotFound as reason:
+                return self.answer(reason.args[1], f"{reason.args[0]}.")
+        if status == 404:  # neither address knows sessions
+            self.server.say(TARGET, NO_INTEGRATION)
 
     do_GET = do_POST = do_PUT = do_DELETE = handle_request
 
@@ -118,9 +128,13 @@ class Server(ThreadingHTTPServer):
             self.said[about] = text
             print(text, flush=True)
 
-    def find(self, slug):
-        """The ID of an app's tools. A name lasts longer: adding an app anew changes the ID."""
-        if known_id := self.ids.get(slug):
+    def find(self, slug, wrong=None):
+        """The ID of an app's tools, but not from memory if that is the wrong one.
+
+        A name lasts longer: adding an app anew changes the ID.
+        """
+        known_id = self.ids.get(slug)
+        if known_id and known_id != wrong:
             return known_id
         name = self.sets[slug]
         try:
@@ -143,21 +157,6 @@ class Server(ThreadingHTTPServer):
         self.say(slug, f"found {quoted(known[found[0]])} in Home Assistant")
         self.ids[slug] = found[0]
         return found[0]
-
-    def explain_404(self, slug, target):
-        """Neither address knows sessions, so either the ID or the whole integration is gone."""
-        if slug:
-            self.ids.pop(slug, None)
-            try:
-                if target != f"{TARGET}/{self.find(slug)}":
-                    return  # the next request goes to the new ID
-            except NotFound:
-                return
-        self.say(
-            TARGET,
-            'Home Assistant has no MCP server yet. Add the integration "Model Context'
-            ' Protocol Server" there.',
-        )
 
     def find_all(self):
         """At the start, so that the log soon tells of a wrong name."""

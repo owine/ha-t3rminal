@@ -12,6 +12,7 @@ import ha_gate
 import mcp_gate
 
 SETS = {"esphome": "esphome device builder", "gone": "Gone"}
+NOT_FOUND = (404, "text/plain", b"Unknown LLM API")
 LIST = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
 
 
@@ -25,7 +26,8 @@ class Supervisor(BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers["Content-Length"]))
         self.server.seen.append((self.path, dict(self.headers), body))
-        status, kind, payload = self.server.reply
+        gone = self.path.rpartition("/")[2] in self.server.gone
+        status, kind, payload = NOT_FOUND if gone else self.server.reply
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Mcp-Session-Id", "s1")
@@ -41,7 +43,7 @@ class Gate(unittest.TestCase):
     def setUp(self):
         ThreadingHTTPServer.request_queue_size = 128  # or this one drops what the gate takes
         self.supervisor = ThreadingHTTPServer(("127.0.0.1", 0), Supervisor)
-        self.supervisor.seen = []
+        self.supervisor.seen, self.supervisor.gone = [], set()
         self.supervisor.reply = (200, "application/json", b'{"ok": 1}')
         self.gate = mcp_gate.Server(
             0, "the-token", True, SETS, self.supervisor.server_address, self.tool_sets
@@ -207,14 +209,32 @@ class Gate(unittest.TestCase):
             self.assertRefused(404, path="/mcp/gone")
 
     def test_finds_an_app_again_that_was_added_anew(self):
+        """In the same request: an agent that gets no answer at its start does without the tools."""
         self.send(path="/mcp/esphome")
         self.known = [("mcp-new", "ESPHome Device Builder")]
-        self.supervisor.reply = (404, "text/plain", b"Unknown LLM API")
-        self.assertEqual(self.send(path="/mcp/esphome")[0], 404)
+        self.supervisor.gone = {"mcp-0a1b_esphome"}
+        self.supervisor.seen.clear()
+        for _ in range(2):
+            self.assertEqual(self.send(call("a"), path="/mcp/esphome")[0], 200)
+        ids = [path.rpartition("/")[2] for path, _, _ in self.supervisor.seen]
+        self.assertEqual(ids, ["mcp-0a1b_esphome", "mcp-new", "mcp-new"])
+        self.assertEqual(json.loads(self.supervisor.seen[1][2]), call("a"))
+        self.assertEqual(self.log.getvalue().count("tool: a"), 2)
         self.assertNotIn("Model Context", self.log.getvalue())
-        self.supervisor.reply = (200, "application/json", b"{}")
-        self.assertEqual(self.send(path="/mcp/esphome")[0], 200)
-        self.assertEqual(self.supervisor.seen[-1][0], "/core/api/mcp/mcp-new")
+
+    def test_an_id_that_another_request_found_is_kept(self):
+        self.send(path="/mcp/esphome")
+        self.assertEqual(self.gate.find("esphome", "mcp-older"), "mcp-0a1b_esphome")
+        self.assertEqual(self.lookups, 1)
+
+    def test_an_app_that_is_gone(self):
+        self.send(path="/mcp/esphome")
+        self.known = []
+        self.supervisor.gone = {"mcp-0a1b_esphome"}
+        status, _, body = self.send(path="/mcp/esphome")
+        self.assertEqual(status, 404)
+        self.assertIn(b"no AI tools called", body)
+        self.assertNotIn("Model Context", self.log.getvalue())
 
     def test_a_single_server_needs_the_integration_too(self):
         self.supervisor.reply = (404, "text/plain", b"404: Not Found")
