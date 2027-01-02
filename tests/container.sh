@@ -427,6 +427,7 @@ pip() {
     check "and run its program, from T3 and in a terminal" "yes /data/home/.local/bin/cowsay" \
         "$(as_t3 bash -c 'tr "\0" "\n" </proc/$1/environ | grep -q "^PATH=.*:/data/home/.local/bin$" && echo yes' \
             - "$(t3_pid)") $(as_t3 bash -lc 'command -v cowsay')"
+    check "without a warning that it is not on PATH" 0 "$(docker logs "$p-$name" 2>&1 | grep -c 'not on PATH')"
     check "root did not install it" t3 "$(root stat -c %U /data/home/.local/bin/cowsay)"
     check "root does not look there" "" "$(root bash -lc 'command -v cowsay')"
     as_t3 python3 -m pip install -q six
