@@ -25,8 +25,9 @@ fi
 if [ -s /run/t3-app/pip-packages ] && [ ! -e /run/t3-app/t3-started ]; then
     mapfile -t names </run/t3-app/pip-packages
     echo "t3: installing Python packages: ${names[*]}"
-    if ! timeout -k 5 600 s6-setuidgid t3 env HOME=/data/home \
-        python3 -m pip install --user --quiet --disable-pip-version-check -- "${names[@]}"; then
+    # pip would warn that its folder is not on PATH. It is, for T3 and its agents, see below.
+    if ! timeout -k 5 600 s6-setuidgid t3 env HOME=/data/home python3 -m pip install --user \
+        --quiet --disable-pip-version-check --no-warn-script-location -- "${names[@]}"; then
         echo "t3: could not install all of pip_packages; starting T3 Code without them" >&2
     fi
 fi
