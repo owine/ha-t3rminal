@@ -11,6 +11,8 @@ sys.path.insert(0, "/usr/lib/t3-app")
 import ha_gate
 import mcp_gate
 
+SETS = {"esphome": "esphome device builder", "gone": "Gone"}
+NOT_FOUND = (404, "text/plain", b"Unknown LLM API")
 LIST = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
 
 
@@ -24,7 +26,8 @@ class Supervisor(BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers["Content-Length"]))
         self.server.seen.append((self.path, dict(self.headers), body))
-        status, kind, payload = self.server.reply
+        gone = self.path.rpartition("/")[2] in self.server.gone
+        status, kind, payload = NOT_FOUND if gone else self.server.reply
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Mcp-Session-Id", "s1")
@@ -40,15 +43,26 @@ class Gate(unittest.TestCase):
     def setUp(self):
         ThreadingHTTPServer.request_queue_size = 128  # or this one drops what the gate takes
         self.supervisor = ThreadingHTTPServer(("127.0.0.1", 0), Supervisor)
-        self.supervisor.seen = []
+        self.supervisor.seen, self.supervisor.gone = [], set()
         self.supervisor.reply = (200, "application/json", b'{"ok": 1}')
-        self.gate = mcp_gate.Server(0, "the-token", self.supervisor.server_address)
+        self.gate = mcp_gate.Server(
+            0, "the-token", True, SETS, self.supervisor.server_address, self.tool_sets
+        )
+        self.known = [("assist", "Device control"), ("mcp-0a1b_esphome", "ESPHome Device Builder")]
+        self.lookups = 0
         for server in (self.supervisor, self.gate):
             threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
             self.addCleanup(server.server_close)
             self.addCleanup(server.shutdown)
         self.port = self.gate.server_address[1]
         self.log = io.StringIO()
+
+    def tool_sets(self, supervisor, token):
+        self.assertEqual((supervisor, token), (self.gate.supervisor, "the-token"))
+        self.lookups += 1
+        if self.known is None:
+            raise OSError("down")
+        return self.known
 
     def send(self, body=LIST, method="POST", path="/mcp", **headers):
         """Return status, headers and body. Underscores in names of headers stand for dashes."""
@@ -114,6 +128,7 @@ class Gate(unittest.TestCase):
     def test_goes_nowhere_else(self):
         for path in (
             "/", "/mcp/", "/mcp/assist", "/mcp/../states", "/api/states", "/mcp?a",
+            "/mcp/mcp-0a1b_esphome", "/mcp/esphome/", "/mcp/esphome/../assist", "/mcp/esphome?a",
         ):
             self.assertRefused(404, path=path)
         self.assertRefused(403, path="http://supervisor/core/api/states")
@@ -151,6 +166,89 @@ class Gate(unittest.TestCase):
         for _ in range(3):
             self.assertEqual(self.send()[0], 404)
         self.assertEqual(self.log.getvalue().count("Model Context Protocol Server"), 1)
+
+    def test_gives_an_app_a_server_of_its_own(self):
+        for _ in range(2):
+            self.assertEqual(self.send(path="/mcp/esphome")[0], 200)
+        paths = [path for path, _, _ in self.supervisor.seen]
+        self.assertEqual(paths, ["/core/api/mcp/mcp-0a1b_esphome"] * 2)
+        self.assertEqual(self.lookups, 1)
+        self.assertEqual(self.log.getvalue(), 'found "ESPHome Device Builder" in Home Assistant\n')
+
+    def test_single_servers_do_not_open_the_shared_one(self):
+        self.gate.shared = False
+        self.assertRefused(404)
+        self.assertEqual(self.send(path="/mcp/esphome")[0], 200)
+
+    def test_says_which_names_there_are(self):
+        self.known.append(("x", "Bad\n[t3] name"))
+        for _ in range(2):
+            self.assertEqual(self.send(path="/mcp/gone")[0], 404)
+        self.assertNotIn(b"ESPHome", self.send(path="/mcp/gone")[2])  # only the user needs them
+        self.assertEqual(self.supervisor.seen, [])
+        self.assertEqual(
+            self.log.getvalue(),
+            'Home Assistant has no AI tools called "Gone". It has: "Device control", '
+            '"ESPHome Device Builder", "Bad\\n[t3] name"\n',
+        )
+        self.known.append(("mcp-gone", "Gone"))  # its app started later
+        self.assertEqual(self.send(path="/mcp/gone")[0], 200)
+        self.assertIn('found "Gone"', self.log.getvalue())
+
+    def test_an_id_settles_which_of_two_it_is(self):
+        self.known += [("mcp-1", "Gone"), ("mcp-2", "Gone")]
+        self.assertEqual(self.send(path="/mcp/gone")[0], 404)
+        self.assertIn('"Gone" is more than one. Use an ID: mcp-1, mcp-2', self.log.getvalue())
+        self.gate.sets = {"gone": "mcp-2"}
+        self.assertEqual(self.send(path="/mcp/gone")[0], 200)
+        self.assertEqual(self.supervisor.seen[0][0], "/core/api/mcp/mcp-2")
+
+    def test_an_id_cannot_lead_elsewhere(self):
+        for bad in ("../states", "a/b", "..", "", "a?b", "a b", "%2e%2e"):
+            self.known = [(bad, "Gone")]
+            self.assertRefused(404, path="/mcp/gone")
+
+    def test_finds_an_app_again_that_was_added_anew(self):
+        """In the same request: an agent that gets no answer at its start does without the tools."""
+        self.send(path="/mcp/esphome")
+        self.known = [("mcp-new", "ESPHome Device Builder")]
+        self.supervisor.gone = {"mcp-0a1b_esphome"}
+        self.supervisor.seen.clear()
+        for _ in range(2):
+            self.assertEqual(self.send(call("a"), path="/mcp/esphome")[0], 200)
+        ids = [path.rpartition("/")[2] for path, _, _ in self.supervisor.seen]
+        self.assertEqual(ids, ["mcp-0a1b_esphome", "mcp-new", "mcp-new"])
+        self.assertEqual(json.loads(self.supervisor.seen[1][2]), call("a"))
+        self.assertEqual(self.log.getvalue().count("tool: a"), 2)
+        self.assertNotIn("Model Context", self.log.getvalue())
+
+    def test_an_id_that_another_request_found_is_kept(self):
+        self.send(path="/mcp/esphome")
+        self.assertEqual(self.gate.find("esphome", "mcp-older"), "mcp-0a1b_esphome")
+        self.assertEqual(self.lookups, 1)
+
+    def test_an_app_that_is_gone(self):
+        self.send(path="/mcp/esphome")
+        self.known = []
+        self.supervisor.gone = {"mcp-0a1b_esphome"}
+        status, _, body = self.send(path="/mcp/esphome")
+        self.assertEqual(status, 404)
+        self.assertIn(b"no AI tools called", body)
+        self.assertNotIn("Model Context", self.log.getvalue())
+
+    def test_a_single_server_needs_the_integration_too(self):
+        self.supervisor.reply = (404, "text/plain", b"404: Not Found")
+        for _ in range(2):
+            self.assertEqual(self.send(path="/mcp/esphome")[0], 404)
+        self.assertEqual(self.log.getvalue().count("Model Context Protocol Server"), 1)
+
+    def test_home_assistant_does_not_answer(self):
+        known, self.known = self.known, None
+        for _ in range(2):
+            self.assertEqual(self.send(path="/mcp/esphome")[0], 502)
+        self.assertEqual(self.log.getvalue().count("does not answer"), 1)
+        self.known = [*known, ("odd", None), (None, "odd")]
+        self.assertEqual(self.send(path="/mcp/esphome")[0], 200)
 
     def test_logs_tools_but_no_arguments(self):
         request = call("esphome-device-builder__install")

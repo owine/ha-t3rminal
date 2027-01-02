@@ -62,6 +62,7 @@ options:
   enable_ha_mcp: true
   enable_ha_cli: false
   enable_core_mcp: false
+  core_mcp_servers: []
   app_network_access: false
   external_url: ""
   apt_packages: []
@@ -74,6 +75,8 @@ schema:
   enable_ha_mcp: bool
   enable_ha_cli: bool
   enable_core_mcp: bool
+  core_mcp_servers:
+    - match(^\S(.{0,98}\S)?$)
   app_network_access: bool
   external_url: match(^(https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?)?$)
   apt_packages:

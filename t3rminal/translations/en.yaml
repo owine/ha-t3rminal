@@ -38,12 +38,20 @@ configuration:
   enable_core_mcp:
     name: Home Assistant's MCP servers
     description: >-
-      Give agents the AI tools that you share in Home Assistant with the
-      integration "Model Context Protocol Server", also those of other apps,
-      such as ESPHome. It shares everything at first, also tools that control
-      your devices, so choose there. The file options above do not limit these
-      tools: some can read and change what those protect, such as an app's own
-      secrets.yaml.
+      Give agents all AI tools that you share in Home Assistant with the
+      integration "Model Context Protocol Server", as one MCP server. It shares
+      everything at first, also tools that control your devices, so choose
+      there. If you only want the tools of a few apps, use the next option
+      instead. The file options above do not limit these tools.
+  core_mcp_servers:
+    name: AI tools of single apps
+    description: >-
+      Give agents the AI tools of these apps only, each as an MCP server of its
+      own, such as "ESPHome Device Builder". The app's log lists the names there
+      are if one is wrong. Home Assistant needs the integration "Model Context
+      Protocol Server" for this, but what you choose there does not matter
+      here: agents get all tools of an app. The file options above do not limit
+      them: ESPHome's can change its secrets.yaml and install firmware.
   app_network_access:
     name: T3 Code for other apps
     description: >-

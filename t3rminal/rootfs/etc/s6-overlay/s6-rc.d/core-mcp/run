@@ -4,5 +4,6 @@ if [ "$(</run/t3-app/core-mcp)" != on ]; then exec sleep infinity; fi
 # Exported, not passed as an argument: every user can read a command line.
 SUPERVISOR_TOKEN=$(</run/t3-app/supervisor-token)
 export SUPERVISOR_TOKEN
-exec s6-setuidgid hagate python3 -I /usr/lib/t3-app/mcp_gate.py 7683 \
+mapfile -t args </run/t3-app/core-mcp-args
+exec s6-setuidgid hagate python3 -I /usr/lib/t3-app/mcp_gate.py 7683 "${args[@]}" \
     > >(exec /usr/lib/t3-app/log-filter home-assistant) 2>&1

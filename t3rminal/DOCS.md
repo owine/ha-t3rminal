@@ -72,20 +72,29 @@ down.
 The log names every change made this way. In Codex's `workspace-write` mode, its own sandbox blocks
 `ha`, so Codex has to ask you to run it outside.
 
-**Home Assistant's MCP servers** gives agents the AI tools that you share in Home Assistant, also
-those of other apps, such as ESPHome Device Builder.
+Two options give agents the AI tools that Home Assistant knows, also those of other apps, such as
+ESPHome Device Builder. Both need this once, in Home Assistant under Settings, Devices & services:
 
-1. In Home Assistant, go to Settings, Devices & services. An app with an MCP server of its own shows up
-   there as discovered, under "Model Context Protocol". Add it.
-2. Add the integration "Model Context Protocol Server". It shares everything at first, which is more
-   than 50 tools. In its options, turn off "Expose all AI tools" and choose what agents need, such as
-   "ESPHome Device Builder". Leave out "Device control" and "Home Assistant" if "Home Assistant tools"
-   is on here: they offer much the same.
-3. Turn on the option here and restart the app. In T3 Code, the tools are in the MCP server
-   "home-assistant".
+1. An app with an MCP server of its own shows up there as discovered, under "Model Context Protocol".
+   Add it.
+2. Add the integration "Model Context Protocol Server".
+
+**AI tools of single apps** is the better choice for a few apps. Enter their names as you see them under
+"Model Context Protocol", such as "ESPHome Device Builder", and restart the app. If a name is wrong, the
+app's log lists the right ones. Each app becomes an MCP server of its own in T3 Code, such as
+"esphome-device-builder". What you choose in the options of "Model Context Protocol Server" does not
+matter here, "Read-only" included: agents get all tools of the apps you name.
+
+**Home Assistant's MCP servers** gives agents everything that Home Assistant shares, as the one MCP
+server "home-assistant". At first that is more than 50 tools, so turn off "Expose all AI tools" in the
+options of "Model Context Protocol Server" and choose. You can leave out "Device control" and "Home
+Assistant" if "Home Assistant tools" is on here: they offer much the same. The choice is for everyone who
+uses Home Assistant's MCP server, so keep what your other programs need. If one of those you chose is
+missing, such as because its app was not running when Home Assistant started, Home Assistant refuses all
+of them with "API … not found" until it is back.
 
 *The file options do not limit these tools.* ESPHome's, for example, can read and change its own
-`secrets.yaml`, and install firmware. Turn the option off if you do not trust what your agents work on.
+`secrets.yaml`, and install firmware. Name only apps whose tools you trust your agents with.
 
 The log names each tool that an agent used, without its details. Home Assistant ends a request to
 another app after 30 seconds. ESPHome compiles and installs in the background, so that works.
@@ -243,7 +252,8 @@ once: they would share one T3 Connect identity.
 | `/app_configs is closed to agents: …` | Not everything in other apps' folders could be checked. They stay closed until it can |
 | `ha-mcp is not answering`, `core-mcp is not answering` | T3 Code started without waiting. Agents may miss these tools until their next thread |
 | `Could not install all of apt_packages`, `could not install all of pip_packages` | A name is wrong, or there was no internet. The app starts without them |
-| `T3 Code already has another MCP server of this name` | You added a server called "ha-mcp" or "home-assistant" in T3 Code. Rename yours and restart the app |
+| `T3 Code already has another MCP server of this name` | You added a server in T3 Code that is called like one of this app's. Rename yours and restart the app |
+| `Home Assistant has no AI tools called …` | Correct the name in "AI tools of single apps". The line lists the names there are. An app that is not running can be missing |
 | `Home Assistant has no MCP server yet` | Add the integration "Model Context Protocol Server" in Home Assistant, see "Options" |
 | `[ha] refused: …` | An agent tried something with `ha` that it may not do |
 | `another program holds port 7680` | Something took the place of the app's page, so the app stopped. Restart it. If it happens again, look at what your agents run |

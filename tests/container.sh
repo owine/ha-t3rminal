@@ -372,7 +372,7 @@ ha_cli() {
     until_ok 10 sh -c "docker logs $p-supervisor 2>&1 | grep -q 'restore/partial.*core_ssh'"
     check "Supervisor got only what the rules allow" \
         'POST /backups/1234abcd/restore/partial {"addons": ["core_ssh"]} POST /core/restart' \
-        "$(docker logs "$p-supervisor" 2>&1 | grep -oE '^got POST .*' | grep -v ' /core/api/mcp ' | sed 's/^got //; s/ *$//' | sort -u | paste -sd ' ' -)"
+        "$(docker logs "$p-supervisor" 2>&1 | grep -oE '^got POST .*' | grep -v ' /core/api/mcp[ /]' | sed 's/^got //; s/ *$//' | sort -u | paste -sd ' ' -)"
     local gate='curl -s -o /dev/null -w "%{http_code}" --unix-socket /run/t3-app/ha/socket http://x/core/info'
     check "the gate is for agents only" "200 000" "$(as_t3 sh -c "$gate") $(docker exec -u hamcp "$p-$name" sh -c "$gate")"
     check "and runs as its own user" hagate "$(root bash -c 'ps -o user= -p "$(pgrep -f "[h]a_gate.py")"')"
@@ -410,6 +410,27 @@ core_mcp() {
     local search='grep -rsl "stub-[t]oken" /run /etc /tmp /var /data /config
         cat /proc/*/environ /proc/*/cmdline 2>/dev/null | tr "\0" "\n" | grep "stub-[t]oken"'
     check "t3 cannot find the token" "" "$(as_t3 bash -c "$search")"
+}
+
+single_mcp() {
+    start
+    until_ok 90 t3_answers
+    local url=http://127.0.0.1:7683/mcp/esphome-device-builder
+    local call='{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "esphome__compile", "arguments": {"configuration": "a.yaml"}}}'
+    check "each app is a server in T3, the shared tools are not" \
+        "app app-3d-printer esphome-device-builder esphome-device-builder-2 ha-mcp ha-mcp-2 nobody-s t3-code-2 $(printf 'x%.0s' {1..44})" \
+        "$(as_t3 jq -r '.mcpServers | keys | join(" ")' /data/t3/userdata/settings.json)"
+    check "under its address" "$url" \
+        "$(as_t3 jq -r '.mcpServers["esphome-device-builder"] | .url // .transport.url' /data/t3/userdata/settings.json)"
+    check "T3 accepts these names" 0 "$(docker logs "$p-$name" 2>&1 | grep -c 'failed to parse settings.json')"
+    check "agents can call an app's tool" "did esphome__compile a.yaml" \
+        "$(as_t3 curl -s -H 'Content-Type: application/json' -d "$call" "$url" | jq -r '.result.content[0].text')"
+    check "but not the shared tools" 404 "$(as_t3 curl -s -o /dev/null -w '%{http_code}' \
+        -H 'Content-Type: application/json' -d "$call" http://127.0.0.1:7683/mcp)"
+    check "the log helps with a wrong name" 1 "$(docker logs "$p-$name" 2>&1 |
+        grep -c 'no AI tools called "Nobody.s". It has: "Device control", "ESPHome Device Builder"')"
+    check "t3 cannot find the token" "" "$(as_t3 bash -c 'cat /proc/*/environ /proc/*/cmdline 2>/dev/null |
+        tr "\0" "\n" | grep "stub-[t]oken"; grep -rsl "stub-[t]oken" /run /data')"
 }
 
 no_name() {
@@ -498,7 +519,7 @@ no_app_rules() { apps=ro no_rules rw; }
 cleanup
 mkdir -p "$logs"
 docker network create --subnet 172.30.32.0/23 $p >/dev/null || exit 1
-all="default browser restarts slow_share takeover keeps restored open app_network no_address other_apps ha_cli core_mcp no_name pip bad_package clean_up no_supervisor no_rules no_app_rules"
+all="default browser restarts slow_share takeover keeps restored open app_network no_address other_apps ha_cli core_mcp single_mcp no_name pip bad_package clean_up no_supervisor no_rules no_app_rules"
 docker run --rm -v $p-sockets:/sockets --entrypoint bash t3rminal:test -c "cd /sockets && mkdir $all" || exit 1
 docker run -d --name $p-supervisor --network $p --network-alias supervisor --ip 172.30.32.2 \
     -v $p-sockets:/sockets -v "$PWD:/repo:ro" --entrypoint /opt/ha-mcp/.venv/bin/python \
