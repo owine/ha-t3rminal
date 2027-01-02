@@ -33,11 +33,12 @@ map:
     read_only: false
     path: /app_configs
 
-# For ha-mcp and the gate of the ha command. No other process gets the token.
+# For ha-mcp and the gates of the ha command and of Home Assistant's MCP server. No other
+# process gets the token.
 hassio_api: true
 hassio_role: manager
 homeassistant_api: true
-# Both need the token, and ha-mcp this way to Home Assistant, which Supervisor may
+# They need the token, and all but the ha command this way to Home Assistant, which Supervisor may
 # stop giving to apps by default.
 supervisor_api_tcp: true
 homeassistant_api_proxy: true
@@ -60,6 +61,7 @@ options:
   app_configs_access: none
   enable_ha_mcp: true
   enable_ha_cli: false
+  enable_core_mcp: false
   app_network_access: false
   external_url: ""
   apt_packages: []
@@ -71,6 +73,7 @@ schema:
   app_configs_access: list(none|full)
   enable_ha_mcp: bool
   enable_ha_cli: bool
+  enable_core_mcp: bool
   app_network_access: bool
   external_url: match(^(https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?)?$)
   apt_packages:

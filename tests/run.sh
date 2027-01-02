@@ -20,8 +20,9 @@ suite() {
 
 # Side by side, because none depends on another.
 suite rules python3 -B /tests/test_config_access.py &
-suite register python3 -B /tests/test_register_ha_mcp.py &
+suite register python3 -B /tests/test_register_mcp.py &
 suite gate python3 -B /tests/test_ha_gate.py &
+suite mcp python3 -B /tests/test_mcp_gate.py &
 suite logs python3 -B /tests/test_log_filter.py &
 suite updates python3 -B /tests/test_debian_updates.py &
 suite config python3 -B /tests/test_config.py &

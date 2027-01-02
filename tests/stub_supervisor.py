@@ -27,6 +27,7 @@ CHANGES = {
     },
     "no_address": {"app_network_access": True},
     "bad_package": {"apt_packages": ["no-such-package"], "pip_packages": ["six==0.0.0"]},
+    "core_mcp": {"enable_core_mcp": True},
     "ha_cli": {"enable_ha_cli": True},
     "no_name": {"enable_ha_cli": True},
     "other_apps": {"app_configs_access": "full"},
@@ -79,7 +80,34 @@ class OverHTTP(Handler):
                 self.wfile.write(f"line {line}\n".encode())
                 time.sleep(0.2)
             return
+        if self.path == "/core/api/mcp":
+            self.mcp(json.loads(body))
+            return
         self.answer({"version": "2026.12.4"} if not self.path.startswith("/core/api") else None)
+
+    def mcp(self, message):
+        """As Home Assistant's server: one JSON answer for each request, and no session."""
+        params = message.get("params", {})
+        did = " ".join(["did", str(params.get("name")), *params.get("arguments", {}).values()])
+        results = {
+            "initialize": {
+                "protocolVersion": params.get("protocolVersion"),
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "home-assistant", "version": "1"},
+            },
+            "tools/list": {
+                "tools": [{"name": "esphome__compile", "inputSchema": {"type": "object"}}]
+            },
+            "tools/call": {"content": [{"type": "text", "text": did}]},
+        }
+        answer = {"jsonrpc": "2.0", "id": message.get("id")}
+        answer["result"] = results.get(message["method"])
+        payload = json.dumps(answer).encode() if "id" in message else b""
+        self.send_response(200 if payload else 202)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
 
     do_POST = do_DELETE = do_GET
 

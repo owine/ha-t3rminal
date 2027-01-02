@@ -118,6 +118,8 @@ default() {
         tr "\0" "\n" </proc/$(pgrep -o -u hamcp)/environ' | grep -oE '^SUPERVISOR_(TOKEN|SOCKET)')"
     check "ha-mcp is registered" http://127.0.0.1:7682/mcp \
         "$(as_t3 jq -r '.mcpServers["ha-mcp"] | .url // .transport.url' /data/t3/userdata/settings.json)"
+    check "Home Assistant's MCP server is off" "null off" "$(as_t3 jq -c '.mcpServers["home-assistant"]' \
+        /data/t3/userdata/settings.json) $(root curl -s http://127.0.0.1:7683/mcp || echo off)"
     check "the policy is in force" approval-required "$(as_t3 t3 policy show | grep -o approval-required)"
     # It would log a warning every few seconds: a container cannot keep the machine awake.
     check "T3 does not try to keep the machine awake" "keepAwakeWhileAgentsWork = false" \
@@ -370,7 +372,7 @@ ha_cli() {
     until_ok 10 sh -c "docker logs $p-supervisor 2>&1 | grep -q 'restore/partial.*core_ssh'"
     check "Supervisor got only what the rules allow" \
         'POST /backups/1234abcd/restore/partial {"addons": ["core_ssh"]} POST /core/restart' \
-        "$(docker logs "$p-supervisor" 2>&1 | grep -oE '^got POST .*' | sed 's/^got //; s/ *$//' | sort -u | paste -sd ' ' -)"
+        "$(docker logs "$p-supervisor" 2>&1 | grep -oE '^got POST .*' | grep -v ' /core/api/mcp ' | sed 's/^got //; s/ *$//' | sort -u | paste -sd ' ' -)"
     local gate='curl -s -o /dev/null -w "%{http_code}" --unix-socket /run/t3-app/ha/socket http://x/core/info'
     check "the gate is for agents only" "200 000" "$(as_t3 sh -c "$gate") $(docker exec -u hamcp "$p-$name" sh -c "$gate")"
     check "and runs as its own user" hagate "$(root bash -c 'ps -o user= -p "$(pgrep -f "[h]a_gate.py")"')"
@@ -383,6 +385,31 @@ ha_cli() {
     check "Codex with full access can use ha" "version: 2026.12.4" "$(as_t3 timeout 30 codex sandbox \
         -c 'sandbox_mode="danger-full-access"' -- ha core info 2>/dev/null)"
     stops_in_time
+}
+
+core_mcp() {
+    # Slower than T3, which must wait for it all the same.
+    { echo 'import time; time.sleep(20)'; cat t3rminal/rootfs/usr/lib/t3-app/mcp_gate.py; } >"$logs/slow-gate"
+    start rw -v "$logs/slow-gate:/usr/lib/t3-app/mcp_gate.py:ro"
+    until_ok 90 t3_answers
+    local url=http://127.0.0.1:7683/mcp
+    check "agents do not start before the gate" 405 "$(root curl -s -o /dev/null -w '%{http_code}' "$url")"
+    until_ok 30 root curl -s -o /dev/null "$url"
+    check "T3 knows Home Assistant's MCP server" "$url" \
+        "$(as_t3 jq -r '.mcpServers["home-assistant"] | .url // .transport.url' /data/t3/userdata/settings.json)"
+    check "agents can call a tool" "did esphome__compile private.yaml" "$(as_t3 curl -s -H 'Content-Type: application/json' -d '{"jsonrpc": "2.0",
+        "id": 1, "method": "tools/call", "params": {"name": "esphome__compile", "arguments": {"configuration": "private.yaml"}}}' \
+        "$url" | jq -r '.result.content[0].text')"
+    check "Claude Code connects" Connected "$(as_t3 sh -c "cd /tmp && claude mcp add -s user -t http test $url >/dev/null &&
+        claude mcp list 2>&1 | grep '^test' | grep -o 'Connected'; claude mcp remove -s user test >/dev/null")"
+    check "the log names the tool, but not what for" "1 0" "$(docker logs "$p-$name" 2>&1 |
+        grep -cx '\[home-assistant\] tool: esphome__compile') $(docker logs "$p-$name" 2>&1 | grep -c private.yaml)"
+    check "websites cannot use it" 403 "$(root curl -s -o /dev/null -w '%{http_code}' -H 'Origin: https://website.example' \
+        -H 'Content-Type: application/json' -d '{}' "$url")"
+    check "nor other apps" closed "$(ingress "http://$p-$name:7683/mcp" >/dev/null 2>&1 || echo closed)"
+    local search='grep -rsl "stub-[t]oken" /run /etc /tmp /var /data /config
+        cat /proc/*/environ /proc/*/cmdline 2>/dev/null | tr "\0" "\n" | grep "stub-[t]oken"'
+    check "t3 cannot find the token" "" "$(as_t3 bash -c "$search")"
 }
 
 no_name() {
@@ -470,12 +497,12 @@ no_app_rules() { apps=ro no_rules rw; }
 cleanup
 mkdir -p "$logs"
 docker network create --subnet 172.30.32.0/23 $p >/dev/null || exit 1
-all="default browser restarts slow_share takeover keeps restored open app_network no_address other_apps ha_cli no_name pip bad_package clean_up no_supervisor no_rules no_app_rules"
+all="default browser restarts slow_share takeover keeps restored open app_network no_address other_apps ha_cli core_mcp no_name pip bad_package clean_up no_supervisor no_rules no_app_rules"
 docker run --rm -v $p-sockets:/sockets --entrypoint bash t3rminal:test -c "cd /sockets && mkdir $all" || exit 1
 docker run -d --name $p-supervisor --network $p --network-alias supervisor --ip 172.30.32.2 \
     -v $p-sockets:/sockets -v "$PWD:/repo:ro" --entrypoint /opt/ha-mcp/.venv/bin/python \
     t3rminal:test /repo/tests/stub_supervisor.py >/dev/null || exit 1
-until_ok 10 sh -c "docker logs $p-supervisor | grep -q ready"
+until_ok 60 sh -c "docker logs $p-supervisor | grep -q ready"
 
 scenarios=${*:-$all}
 for name in $scenarios; do $name >"$logs/$name" 2>&1 & done
