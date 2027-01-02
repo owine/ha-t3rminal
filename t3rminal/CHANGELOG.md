@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.11.0](https://github.com/owine/ha-t3rminal/compare/v0.10.0...v0.11.0) (2027-01-02)
+
+**1 feature · 1 bug fix**
+
+### ✨ Features
+
+- offer the AI tools of single apps to agents ([#60](https://github.com/owine/ha-t3rminal/issues/60))
+
+### 🐛 Bug Fixes
+
+- leave out misleading warnings when Python packages are installed ([#61](https://github.com/owine/ha-t3rminal/issues/61))
+
 ## [0.10.0](https://github.com/owine/ha-t3rminal/compare/v0.9.0...v0.10.0) (2027-01-02)
 
 **1 feature**
