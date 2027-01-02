@@ -156,6 +156,7 @@ class Gate(unittest.TestCase):
         request = call("esphome-device-builder__install")
         request["params"]["arguments"] = {"configuration": "private.yaml"}
         self.send(request)
+        self.assertEqual(json.loads(self.supervisor.seen[0][2]), request)
         self.send(call("a\n[t3] fake"))
         self.send(call(7))
         self.send(LIST)

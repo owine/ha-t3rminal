@@ -388,12 +388,16 @@ ha_cli() {
 }
 
 core_mcp() {
-    start
+    # Slower than T3, which must wait for it all the same.
+    { echo 'import time; time.sleep(20)'; cat t3rminal/rootfs/usr/lib/t3-app/mcp_gate.py; } >"$logs/slow-gate"
+    start rw -v "$logs/slow-gate:/usr/lib/t3-app/mcp_gate.py:ro"
     until_ok 90 t3_answers
     local url=http://127.0.0.1:7683/mcp
+    check "agents do not start before the gate" 405 "$(root curl -s -o /dev/null -w '%{http_code}' "$url")"
+    until_ok 30 root curl -s -o /dev/null "$url"
     check "T3 knows Home Assistant's MCP server" "$url" \
         "$(as_t3 jq -r '.mcpServers["home-assistant"] | .url // .transport.url' /data/t3/userdata/settings.json)"
-    check "agents can call a tool" "did esphome__compile" "$(as_t3 curl -s -H 'Content-Type: application/json' -d '{"jsonrpc": "2.0",
+    check "agents can call a tool" "did esphome__compile private.yaml" "$(as_t3 curl -s -H 'Content-Type: application/json' -d '{"jsonrpc": "2.0",
         "id": 1, "method": "tools/call", "params": {"name": "esphome__compile", "arguments": {"configuration": "private.yaml"}}}' \
         "$url" | jq -r '.result.content[0].text')"
     check "Claude Code connects" Connected "$(as_t3 sh -c "cd /tmp && claude mcp add -s user -t http test $url >/dev/null &&

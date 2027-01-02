@@ -241,7 +241,7 @@ once: they would share one T3 Connect identity.
 | `config-access: cannot protect …` | One file or folder could not be handled. Agents may be able to read it, or may not be able to open it |
 | `agents can read what this link leads to` | A link with a protected name leads to an open file. Replace it with the file itself |
 | `/app_configs is closed to agents: …` | Not everything in other apps' folders could be checked. They stay closed until it can |
-| `ha-mcp is not answering` | T3 Code started without waiting. Agents may miss the Home Assistant tools until their next thread |
+| `ha-mcp is not answering`, `core-mcp is not answering` | T3 Code started without waiting. Agents may miss these tools until their next thread |
 | `Could not install all of apt_packages`, `could not install all of pip_packages` | A name is wrong, or there was no internet. The app starts without them |
 | `T3 Code already has another MCP server of this name` | You added a server called "ha-mcp" or "home-assistant" in T3 Code. Rename yours and restart the app |
 | `Home Assistant has no MCP server yet` | Add the integration "Model Context Protocol Server" in Home Assistant, see "Options" |

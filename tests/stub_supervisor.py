@@ -88,6 +88,7 @@ class OverHTTP(Handler):
     def mcp(self, message):
         """As Home Assistant's server: one JSON answer for each request, and no session."""
         params = message.get("params", {})
+        did = " ".join(["did", str(params.get("name")), *params.get("arguments", {}).values()])
         results = {
             "initialize": {
                 "protocolVersion": params.get("protocolVersion"),
@@ -97,7 +98,7 @@ class OverHTTP(Handler):
             "tools/list": {
                 "tools": [{"name": "esphome__compile", "inputSchema": {"type": "object"}}]
             },
-            "tools/call": {"content": [{"type": "text", "text": f"did {params.get('name')}"}]},
+            "tools/call": {"content": [{"type": "text", "text": did}]},
         }
         answer = {"jsonrpc": "2.0", "id": message.get("id")}
         answer["result"] = results.get(message["method"])

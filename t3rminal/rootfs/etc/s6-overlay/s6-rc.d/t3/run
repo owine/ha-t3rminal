@@ -9,6 +9,14 @@ if [ "$(</run/t3-app/ha-mcp)" = on ] && [ ! -e /run/t3-app/t3-started ]; then
         echo "t3: ha-mcp is not answering; starting T3 Code without waiting for it" >&2
     fi
 fi
+# The same for the way to Home Assistant's MCP servers. Any answer will do: it has no
+# page that says more.
+if [ "$(</run/t3-app/core-mcp)" = on ] && [ ! -e /run/t3-app/t3-started ]; then
+    if ! curl -sS -o /dev/null --retry 30 --retry-delay 1 --retry-connrefused \
+        --max-time 5 --retry-max-time 30 http://127.0.0.1:7683/mcp 2>/dev/null; then
+        echo "t3: core-mcp is not answering; starting T3 Code without waiting for it" >&2
+    fi
+fi
 
 # As t3, because packages can run code when they are installed. And not earlier than
 # here: Python also runs what agents left in that folder, so the file rules must be in

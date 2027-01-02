@@ -10,6 +10,7 @@ import json
 import os
 import re
 import sys
+import threading
 from http.server import ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I leaves it out
@@ -54,8 +55,9 @@ class McpGate(Gate):
             name = params.get("name") if isinstance(params, dict) else None
             known = isinstance(name, str) and TOOL.fullmatch(name)
             print(f"tool: {name if known else '(odd name)'}", flush=True)
-        if self.pass_on(json.dumps(message).encode(), TARGET) == 404 and not self.server.told:
-            self.server.told = True
+        # Here, 404 means nothing else: this address of Home Assistant's knows no sessions.
+        status = self.pass_on(json.dumps(message).encode(), TARGET)
+        if status == 404 and self.server.untold.acquire(blocking=False):
             print(
                 'Home Assistant has no MCP server yet. Add the integration "Model Context'
                 ' Protocol Server" there.',
@@ -70,7 +72,8 @@ class Server(ThreadingHTTPServer):
     request_queue_size = 128  # agents can call many tools at once
 
     def __init__(self, port, token, supervisor=SUPERVISOR):
-        self.token, self.supervisor, self.told = token, supervisor, False
+        self.token, self.supervisor = token, supervisor
+        self.untold = threading.Lock()  # taken once, by the first who tells
         super().__init__(("127.0.0.1", port), McpGate)
 
 
