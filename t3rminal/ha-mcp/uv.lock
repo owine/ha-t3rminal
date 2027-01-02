@@ -293,7 +293,7 @@ wheels = [
 
 [[package]]
 name = "ha-mcp"
-version = "10.0.1"
+version = "10.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
@@ -337,9 +337,9 @@ dependencies = [
     { name = "uvicorn", marker = "sys_platform != 'emscripten'" },
     { name = "watchfiles" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/6a/da/6b60cba88b538a26348d44ae395da86a6ab5a2ceb1e9b999d33146eda8eb/ha_mcp-10.0.1.tar.gz", hash = "sha256:a0628d3e3fe0789c395b2a8229c9ae8c6893eebb5c4415e8f557edfc858956d4", size = 4094291, upload-time = "2026-12-28T17:40:25.024Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/cc/cf/74a12c3d4668f247e310bfb7c179108cf41affe5f3e8c1a50224112a4b88/ha_mcp-10.1.0.tar.gz", hash = "sha256:18910ec96fe50d7bb58171746d285cab7326aff53eef7445f2873c33f034f6cb", size = 4116413, upload-time = "2027-01-01T18:05:43.837Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ed/70/720c2d202ee4f682ba1c5894de1ab5e3a0474bb3d6e33184bf94995a9f63/ha_mcp-10.0.1-py3-none-any.whl", hash = "sha256:d8b8716a4cf2fc87789ce461fedcbd623b98d08599bed2d25be16016fe8283d0", size = 4602879, upload-time = "2026-12-28T17:40:22.856Z" },
+    { url = "https://files.pythonhosted.org/packages/49/01/f17436b1d9e5861e67fbe625c7d5f2c00218121abdf31a9f00717362c61a/ha_mcp-10.1.0-py3-none-any.whl", hash = "sha256:7754b7999e634faa95aa1a88f0e0330c39d82c5320c36900ac6c2db2f315e0b1", size = 4638906, upload-time = "2027-01-01T18:05:41.943Z" },
 ]
 
 [[package]]
@@ -1007,7 +1007,7 @@ dependencies = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "ha-mcp", specifier = "==10.0.1" }]
+requires-dist = [{ name = "ha-mcp", specifier = "==10.1.0" }]
 
 [[package]]
 name = "truststore"
