@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.0](https://github.com/owine/ha-t3rminal/compare/v0.9.0...v0.10.0) (2027-01-02)
+
+**1 feature**
+
+### ✨ Features
+
+- let agents use Home Assistant's MCP servers ([#59](https://github.com/owine/ha-t3rminal/issues/59))
+
 ## [0.9.0](https://github.com/owine/ha-t3rminal/compare/v0.8.0...v0.9.0) (2027-01-01)
 
 **1 feature · 1 bug fix**
