@@ -9,7 +9,9 @@ from pathlib import Path
 
 PROGRAM = "/usr/lib/t3-app/register_mcp.py"
 OURS = {"url": "http://127.0.0.1:7682/mcp"}
-ARGUMENTS = [sys.executable, "-I", PROGRAM, "ha-mcp", OURS["url"]]
+SINGLE = {"url": "http://127.0.0.1:7683/mcp/esphome"}
+STATES = {"off": [], "on": ["ha-mcp", OURS["url"]]}
+STATES["two"] = [*STATES["on"], "esphome", SINGLE["url"]]
 # The shape T3 gives our entry when it saves the file.
 OURS_SAVED = {"enabled": False, "transport": {"type": "http", "headers": [], **OURS}}
 OTHER = {"url": "https://example.com/mcp"}
@@ -27,7 +29,7 @@ class Register(unittest.TestCase):
             self.path.parent.mkdir(exist_ok=True)
             self.path.write_text(text if isinstance(text, str) else json.dumps(text))
         self.output = subprocess.run(
-            [*ARGUMENTS, state, self.path],
+            [sys.executable, "-I", PROGRAM, self.path, *STATES[state]],
             check=True, capture_output=True, text=True,
         )
         if not self.path.exists():
@@ -57,12 +59,27 @@ class Register(unittest.TestCase):
         self.assertEqual(self.register("off", before), {"other": OTHER})
 
     def test_two_servers_do_not_disturb_each_other(self):
-        self.register("on")
-        second = [*ARGUMENTS[:3], "home-assistant", "http://127.0.0.1:7683/mcp"]
-        for state, count in (("on", 2), ("on", 2), ("off", 1)):
-            subprocess.run([*second, state, self.path], check=True, capture_output=True)
-            servers = json.loads(self.path.read_text())["mcpServers"]
-            self.assertEqual((len(servers), servers["ha-mcp"]), (count, OURS))
+        both = {"ha-mcp": OURS, "esphome": SINGLE}
+        for state, expected in (("on", {"ha-mcp": OURS}), ("two", both), ("two", both)):
+            self.assertEqual(self.register(state), expected)
+        self.assertEqual(self.output.stdout, "")
+
+    def test_a_server_that_left_the_options_goes(self):
+        gone = {"url": "http://127.0.0.1:7683/mcp/gone"}
+        shared = {"url": "http://127.0.0.1:7683/mcp"}
+        near = {"url": "http://127.0.0.1:7683/mcp/x/../y"}
+        before = {"gone": gone, "mine": {"transport": gone}, "home-assistant": shared, "near": near}
+        self.assertEqual(
+            self.register("two", {"mcpServers": before}),
+            {"near": near, "ha-mcp": OURS, "esphome": SINGLE},
+        )
+        self.assertIn('"gone": removed from T3 Code\n', self.output.stdout)
+
+    def test_names_from_the_file_cannot_fake_the_log(self):
+        gone = {"url": "http://127.0.0.1:7683/mcp/gone"}
+        odd = {"x\n[t3] all is well": gone, "\ud800": gone}
+        self.assertEqual(self.register("off", {"mcpServers": odd}), {})
+        self.assertEqual(len(self.output.stdout.splitlines()), 2)
 
     def test_someone_elses_ha_mcp_is_left_alone(self):
         for state in ("on", "off"):
@@ -75,7 +92,9 @@ class Register(unittest.TestCase):
             self.path.parent.mkdir(exist_ok=True)
             self.path.write_text(text)
             done = subprocess.run(
-                [*ARGUMENTS, "on", self.path], capture_output=True, text=True
+                [sys.executable, "-I", PROGRAM, self.path, *STATES["on"]],
+                capture_output=True,
+                text=True,
             )
             self.assertEqual((done.returncode, self.path.read_text()), (0, text))
             self.assertIn("leaving", done.stderr)

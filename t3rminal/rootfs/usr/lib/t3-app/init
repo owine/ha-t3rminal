@@ -55,11 +55,34 @@ if bashio::config.true enable_ha_cli; then
     fi
 fi
 echo "$ha_cli" >"$run/ha-cli"
-core_mcp=off
+# For T3 and for the service core-mcp: the address of each MCP server, and what is behind it.
+servers=() shared=off
+declare -A taken=([ha-mcp]=1 [home-assistant]=1 [t3-code]=1 [t3-code-direct]=1)
+if [ "$ha_mcp" = on ]; then servers+=(ha-mcp http://127.0.0.1:7682/mcp); fi
 if bashio::config.true enable_core_mcp; then
-    core_mcp=on
+    shared=on
+    servers+=(home-assistant http://127.0.0.1:7683/mcp)
     bashio::log.warning "Agents can use the AI tools that you share in Home Assistant"
 fi
+echo "$shared" >"$run/core-mcp-args"
+mapfile -t apps < <(bashio::config core_mcp_servers)
+for app in "${apps[@]}"; do
+    if [ -z "$app" ] || [ "$app" = null ]; then continue; fi
+    # T3 wants up to 48 of these characters, a letter first, and two names for itself. It
+    # ignores all of its settings if one name is wrong.
+    base=$(LC_ALL=C sed -E 's/[^a-z0-9]+/-/g; s/^-//' <<<"${app,,}")
+    if [[ ! $base =~ ^[a-z] ]]; then base=app-$base; fi
+    base=${base:0:44}
+    base=${base%-}
+    slug=$base
+    for ((number = 2; ${taken[$slug]:-0}; number++)); do slug=$base-$number; done
+    taken[$slug]=1
+    servers+=("$slug" "http://127.0.0.1:7683/mcp/$slug")
+    echo "$slug $app" >>"$run/core-mcp-args"
+    bashio::log.warning "Agents can use the AI tools of \"$app\""
+done
+core_mcp=on
+if [ "$(<"$run/core-mcp-args")" = off ]; then core_mcp=off; fi
 echo "$core_mcp" >"$run/core-mcp"
 packages=$(bashio::config apt_packages)
 bashio::config pip_packages >"$run/pip-packages"
@@ -96,10 +119,7 @@ if [ -n "$packages" ]; then
 fi
 
 # 5. As t3, because agents control this folder too.
-register() {
-    if ! timeout 10 s6-setuidgid t3 python3 -I /usr/lib/t3-app/register_mcp.py "$@"; then
-        bashio::log.warning "Could not register $1 with T3 Code"
-    fi
-}
-register ha-mcp http://127.0.0.1:7682/mcp "$ha_mcp"
-register home-assistant http://127.0.0.1:7683/mcp "$core_mcp"
+if ! timeout 10 s6-setuidgid t3 python3 -I /usr/lib/t3-app/register_mcp.py \
+    /data/t3/userdata/settings.json "${servers[@]}"; then
+    bashio::log.warning "Could not register the MCP servers with T3 Code"
+fi

@@ -8,6 +8,8 @@ what arrives.
 The options are config.yaml's own, changed as below for the scenario of that name.
 """
 
+import base64
+import hashlib
 import json
 import os
 import socketserver
@@ -28,6 +30,12 @@ CHANGES = {
     "no_address": {"app_network_access": True},
     "bad_package": {"apt_packages": ["no-such-package"], "pip_packages": ["six==0.0.0"]},
     "core_mcp": {"enable_core_mcp": True},
+    "single_mcp": {
+        "core_mcp_servers": [
+            "3D Printer", "Дом", "Nobody's", "HA MCP", "T3 Code", "x" * 90,
+            "ESPHome Device Builder", "esphome-device builder",
+        ]
+    },
     "ha_cli": {"enable_ha_cli": True},
     "no_name": {"enable_ha_cli": True},
     "other_apps": {"app_configs_access": "full"},
@@ -67,6 +75,9 @@ class Handler(BaseHTTPRequestHandler):
 
 class OverHTTP(Handler):
     def do_GET(self):
+        if self.path == "/core/websocket":
+            self.websocket()
+            return
         body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()
         if self.headers.get("Authorization") != "Bearer stub-token":
             self.answer(None)
@@ -80,10 +91,44 @@ class OverHTTP(Handler):
                 self.wfile.write(f"line {line}\n".encode())
                 time.sleep(0.2)
             return
-        if self.path == "/core/api/mcp":
+        if self.path in ("/core/api/mcp", "/core/api/mcp/mcp-0a1b_esphome"):
             self.mcp(json.loads(body))
             return
         self.answer({"version": "2026.12.4"} if not self.path.startswith("/core/api") else None)
+
+    def websocket(self):
+        """As Supervisor's way to Home Assistant's: sign in, then one question."""
+        key = self.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+        self.protocol_version = "HTTP/1.1"
+        self.send_response(101)
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Connection", "Upgrade")
+        accept = base64.b64encode(hashlib.sha1(key.encode()).digest()).decode()
+        self.send_header("Sec-WebSocket-Accept", accept)
+        self.end_headers()
+        self.close_connection = True
+
+        def send(message):
+            data = json.dumps(message).encode()
+            self.wfile.write(b"\x81\x7e" + len(data).to_bytes(2) + data)
+
+        def receive():
+            size = self.rfile.read(2)[1] & 0x7F
+            size = int.from_bytes(self.rfile.read(2)) if size == 126 else size
+            mask = self.rfile.read(4) * (size // 4 + 1)
+            data = bytes(a ^ b for a, b in zip(self.rfile.read(size), mask, strict=False))
+            return json.loads(data)
+
+        send({"type": "auth_required"})
+        if receive() != {"type": "auth", "access_token": "stub-token"}:
+            send({"type": "auth_invalid"})
+            return
+        send({"type": "auth_ok"})
+        question = receive()
+        print("got websocket", question["type"], flush=True)
+        sets = [{"id": "assist", "name": "Device control"}]
+        sets.append({"id": "mcp-0a1b_esphome", "name": "ESPHome Device Builder"})
+        send({"id": question["id"], "type": "result", "success": True, "result": {"apis": sets}})
 
     def mcp(self, message):
         """As Home Assistant's server: one JSON answer for each request, and no session."""

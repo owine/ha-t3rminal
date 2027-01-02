@@ -104,7 +104,7 @@ Supervised by the base image's s6-overlay (`init: false`).
 | `config-access` | root | none | Applies and maintains file rules |
 | `ha-mcp` | `hamcp` | `127.0.0.1:7682` | Home Assistant tools |
 | `ha-gate` | `hagate` | a Unix socket for `t3` only | Passes on what the `ha` command asks of Supervisor, if `enable_ha_cli` is on |
-| `core-mcp` | `hagate` | `127.0.0.1:7683` | Passes requests on to Home Assistant's own MCP server, if `enable_core_mcp` is on |
+| `core-mcp` | `hagate` | `127.0.0.1:7683` | Passes requests on to Home Assistant's own MCP server, if `enable_core_mcp` is on or `core_mcp_servers` names an app |
 | `t3` | `t3` (uid 61000) | `127.0.0.1:3773`, or all interfaces when the port or `app_network_access` is on | T3 server |
 | `page` | root; its `t3` commands run as `t3` | `0.0.0.0:7680` | Sidebar page |
 
@@ -129,7 +129,7 @@ or `pip_packages` only warns.
    `/data/ha_mcp_backups` belong to `hamcp` and are closed to `t3`. `/data/t3` and
    `/data/home` belong to `t3`, and `/data/t3-app` to root.
 4. Installs `apt_packages`.
-5. As the `t3` user, writes the `ha-mcp` entry in T3's `settings.json`. Agents control
+5. As the `t3` user, writes this app's MCP servers into T3's `settings.json`. Agents control
    that folder, so root must not read or write in it. Step 3 is the exception: it gives
    each user back the files that are not its own, because Supervisor restores a backup
    by copying it as root. That is safe there, and only there. No agent runs yet, `find`
@@ -287,6 +287,7 @@ command has a timeout, and a failure shows T3's message with a retry button.
 | `app_configs_access` | `none` | Other apps' folders in `/app_configs`, see [More access](2026-12-30-more-access-design.md) |
 | `enable_ha_mcp` | `true` | Offer Home Assistant tools to agents |
 | `enable_core_mcp` | `false` | Offer the tools that the user shares in Home Assistant, see below |
+| `core_mcp_servers` | `[]` | Offer the tools of these apps, each as a server of its own, see below |
 | `apt_packages` | `[]` | Extra Debian packages installed at each start |
 | `pip_packages` | `[]` | Extra Python packages, installed once and kept |
 
@@ -317,10 +318,19 @@ and its own server can pass them on. So one connection covers all, the user deci
 and a new app needs no change here.
 
 The server wants an administrator's token. `core-mcp` holds it, listens on the loopback address and
-sends every request to this one address, whatever was asked for. It takes only POST to `/mcp` with one
-JSON object. Requests with an `Origin`, or for another host name, come from websites in T3's browser and
+sends what comes for `/mcp` to this one address. It takes only POST with one JSON object. Requests with an `Origin`, or for another host name, come from websites in T3's browser and
 are refused. The log names the tools that agents call, but no arguments. T3 gets the server as
 `home-assistant`, in the same way as `ha-mcp`.
+
+Home Assistant has one choice of shared tools for everyone, and refuses all of them if one is missing.
+So `core_mcp_servers` offers the other way: for each name in it, `/mcp/<slug>` leads to
+`/api/mcp/<ID>`, Home Assistant's address for one set of tools. That address ignores what the user
+chose in Home Assistant, so `core-mcp` passes on only the sets named in the option, and `/mcp` only if
+`enable_core_mcp` is on. It finds the ID by the name, with the WebSocket command `llm/api/list`, and
+again after a 404: an app that is removed and added again can get another ID. `init` derives the slugs,
+which are also the names in T3, and removes servers from T3 that are no longer in the options. T3
+ignores all of its settings if one name has another form than it wants, so every name becomes a valid
+slug, with a number if it is taken.
 
 Some tools reach what the file options protect, as `ha-mcp`'s do. The option's text says so.
 
