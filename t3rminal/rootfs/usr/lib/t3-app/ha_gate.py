@@ -25,9 +25,6 @@ MAX_BODY = 1024 * 1024
 # differently from the rules. Of what `ha` escapes, only a space, brackets and a comma
 # may come, which are in the names of some logs and in no rule.
 PLAIN = re.compile(r"(?:/(?!\.{1,2}(?:/|$))(?:[A-Za-z0-9._:@+=~-]|%2[089C]|%5[BD])+)+")
-# Not Content-Type: it also says how to decode the body, and could make Supervisor read
-# another body than the one that was checked.
-PASSED_ON = ("Accept", "Range", "User-Agent")
 
 
 class Refused(Exception):
@@ -103,6 +100,11 @@ def check(method, path, body, own):
 class Gate(BaseHTTPRequestHandler):
     """One request for each connection, which is what HTTP/1.0, the default here, means."""
 
+    # Not Content-Type: it also says how to decode the body, and could make Supervisor read
+    # another body than the one that was checked.
+    passed_on = ("Accept", "Range", "User-Agent")
+    passed_on_prefixes = ()  # in lower case
+
     def handle_request(self):
         path, _, query = self.path.partition("?")
         try:
@@ -130,8 +132,12 @@ class Gate(BaseHTTPRequestHandler):
             raise Refused("the body is too long")
         return self.rfile.read(int(length))
 
-    def pass_on(self, body):
-        headers = {name: self.headers[name] for name in PASSED_ON if name in self.headers}
+    def pass_on(self, body, target=None):
+        """Send the request to Supervisor and its answer back. Returns the answer's status."""
+        headers = {name: self.headers[name] for name in self.passed_on if name in self.headers}
+        for name, value in self.headers.items():
+            if name.lower().startswith(self.passed_on_prefixes):
+                headers[name] = value
         headers["Authorization"] = f"Bearer {self.server.token}"
         headers["Connection"] = "close"
         if body:
@@ -144,17 +150,17 @@ class Gate(BaseHTTPRequestHandler):
             sock = upstream.sock
             sock.settimeout(None)
             threading.Thread(target=self.hang_up_with_client, args=(sock,), daemon=True).start()
-            upstream.request(self.command, self.path, body or None, headers)
+            upstream.request(self.command, target or self.path, body or None, headers)
             response = upstream.getresponse()
         except (OSError, http.client.HTTPException, ValueError) as error:
             print(f"Supervisor does not answer: {type(error).__name__}", flush=True)
             self.answer(502, "Supervisor does not answer.")
-            return
+            return 502
         finally:
             upstream.close()  # the response keeps its own hold on the connection
         with response:
             self.send_response(response.status)
-            for name in ("Content-Type", "Content-Length"):
+            for name in ("Content-Type", "Content-Length", "Mcp-Session-Id"):
                 if name in response.headers:
                     self.send_header(name, response.headers[name])
             self.end_headers()
@@ -163,6 +169,7 @@ class Gate(BaseHTTPRequestHandler):
                     self.wfile.write(data)
             except (OSError, http.client.HTTPException):
                 pass  # one of the two is gone
+        return response.status
 
     def hang_up_with_client(self, sock):
         """Without this, a log that nobody follows any more would stay open."""

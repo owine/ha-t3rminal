@@ -104,6 +104,7 @@ Supervised by the base image's s6-overlay (`init: false`).
 | `config-access` | root | none | Applies and maintains file rules |
 | `ha-mcp` | `hamcp` | `127.0.0.1:7682` | Home Assistant tools |
 | `ha-gate` | `hagate` | a Unix socket for `t3` only | Passes on what the `ha` command asks of Supervisor, if `enable_ha_cli` is on |
+| `core-mcp` | `hagate` | `127.0.0.1:7683` | Passes requests on to Home Assistant's own MCP server, if `enable_core_mcp` is on |
 | `t3` | `t3` (uid 61000) | `127.0.0.1:3773`, or all interfaces when the port or `app_network_access` is on | T3 server |
 | `page` | root; its `t3` commands run as `t3` | `0.0.0.0:7680` | Sidebar page |
 
@@ -122,8 +123,8 @@ or `pip_packages` only warns.
 1. Reads the options, the host port given to 3773, and the host's LAN address
    from Supervisor, and writes what each service needs to files in `/run/t3-app`.
 2. Moves the Supervisor token to a file only root can read and removes it from
-   `/run/s6/container_environment`. The services `ha-mcp` and `ha-gate` read that
-   file as root before switching user. No other service receives the token.
+   `/run/s6/container_environment`. The services `ha-mcp`, `ha-gate` and `core-mcp` read
+   that file as root before switching user. No other service receives the token.
 3. Creates `/data` folders with their owners. `/data/ha-mcp` and
    `/data/ha_mcp_backups` belong to `hamcp` and are closed to `t3`. `/data/t3` and
    `/data/home` belong to `t3`, and `/data/t3-app` to root.
@@ -285,6 +286,7 @@ command has a timeout, and a failure shows T3's message with a retry button.
 | `database_access` | `none` | same |
 | `app_configs_access` | `none` | Other apps' folders in `/app_configs`, see [More access](2026-12-30-more-access-design.md) |
 | `enable_ha_mcp` | `true` | Offer Home Assistant tools to agents |
+| `enable_core_mcp` | `false` | Offer the tools that the user shares in Home Assistant, see below |
 | `apt_packages` | `[]` | Extra Debian packages installed at each start |
 | `pip_packages` | `[]` | Extra Python packages, installed once and kept |
 
@@ -305,6 +307,22 @@ Backups are `cold`: Supervisor stops the app while it copies, so T3's SQLite
 database is consistent. T3 resumes active threads after the restart. Caches and
 downloaded tools are excluded. A backup holds the sign-ins to T3 Connect,
 Claude Code and Codex, because a restore must bring them back.
+
+## Home Assistant's MCP servers
+
+Home Assistant has an MCP server of its own (the integration `mcp_server`, at `/api/mcp`) and a client
+for others (`mcp`). Apps announce their servers through Supervisor, which shows that only to Home
+Assistant. After the user confirmed one there, its tools are one of Home Assistant's sets of AI tools,
+and its own server can pass them on. So one connection covers all, the user decides in Home Assistant,
+and a new app needs no change here.
+
+The server wants an administrator's token. `core-mcp` holds it, listens on the loopback address and
+sends every request to this one address, whatever was asked for. It takes only POST to `/mcp` with one
+JSON object. Requests with an `Origin`, or for another host name, come from websites in T3's browser and
+are refused. The log names the tools that agents call, but no arguments. T3 gets the server as
+`home-assistant`, in the same way as `ha-mcp`.
+
+Some tools reach what the file options protect, as `ha-mcp`'s do. The option's text says so.
 
 ## Reverse proxy and the optional sidebar version (docs only)
 

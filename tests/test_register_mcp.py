@@ -7,8 +7,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-PROGRAM = "/usr/lib/t3-app/register_ha_mcp.py"
+PROGRAM = "/usr/lib/t3-app/register_mcp.py"
 OURS = {"url": "http://127.0.0.1:7682/mcp"}
+ARGUMENTS = [sys.executable, "-I", PROGRAM, "ha-mcp", OURS["url"]]
 # The shape T3 gives our entry when it saves the file.
 OURS_SAVED = {"enabled": False, "transport": {"type": "http", "headers": [], **OURS}}
 OTHER = {"url": "https://example.com/mcp"}
@@ -26,7 +27,7 @@ class Register(unittest.TestCase):
             self.path.parent.mkdir(exist_ok=True)
             self.path.write_text(text if isinstance(text, str) else json.dumps(text))
         self.output = subprocess.run(
-            [sys.executable, "-I", PROGRAM, state, self.path],
+            [*ARGUMENTS, state, self.path],
             check=True, capture_output=True, text=True,
         )
         if not self.path.exists():
@@ -55,6 +56,14 @@ class Register(unittest.TestCase):
         before = {"mcpServers": {"home": OURS_SAVED, "ha-mcp": OURS, "other": OTHER}}
         self.assertEqual(self.register("off", before), {"other": OTHER})
 
+    def test_two_servers_do_not_disturb_each_other(self):
+        self.register("on")
+        second = [*ARGUMENTS[:3], "home-assistant", "http://127.0.0.1:7683/mcp"]
+        for state, count in (("on", 2), ("on", 2), ("off", 1)):
+            subprocess.run([*second, state, self.path], check=True, capture_output=True)
+            servers = json.loads(self.path.read_text())["mcpServers"]
+            self.assertEqual((len(servers), servers["ha-mcp"]), (count, OURS))
+
     def test_someone_elses_ha_mcp_is_left_alone(self):
         for state in ("on", "off"):
             self.assertEqual(
@@ -66,7 +75,7 @@ class Register(unittest.TestCase):
             self.path.parent.mkdir(exist_ok=True)
             self.path.write_text(text)
             done = subprocess.run(
-                [sys.executable, "-I", PROGRAM, "on", self.path], capture_output=True, text=True
+                [*ARGUMENTS, "on", self.path], capture_output=True, text=True
             )
             self.assertEqual((done.returncode, self.path.read_text()), (0, text))
             self.assertIn("leaving", done.stderr)

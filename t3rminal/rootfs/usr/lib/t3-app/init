@@ -55,11 +55,17 @@ if bashio::config.true enable_ha_cli; then
     fi
 fi
 echo "$ha_cli" >"$run/ha-cli"
+core_mcp=off
+if bashio::config.true enable_core_mcp; then
+    core_mcp=on
+    bashio::log.warning "Agents can use the AI tools that you share in Home Assistant"
+fi
+echo "$core_mcp" >"$run/core-mcp"
 packages=$(bashio::config apt_packages)
 bashio::config pip_packages >"$run/pip-packages"
 
 # 2. The base image leaves the token where every user can read it. Only the
-# services ha-mcp and ha-gate may have it.
+# services ha-mcp, ha-gate and core-mcp may have it.
 (umask 077 && printf %s "$SUPERVISOR_TOKEN" >"$run/supervisor-token")
 rm -f /run/s6/container_environment/{SUPERVISOR,HASSIO}_TOKEN
 unset SUPERVISOR_TOKEN HASSIO_TOKEN
@@ -90,6 +96,10 @@ if [ -n "$packages" ]; then
 fi
 
 # 5. As t3, because agents control this folder too.
-if ! timeout 10 s6-setuidgid t3 python3 -I /usr/lib/t3-app/register_ha_mcp.py "$ha_mcp"; then
-    bashio::log.warning "Could not register ha-mcp with T3 Code"
-fi
+register() {
+    if ! timeout 10 s6-setuidgid t3 python3 -I /usr/lib/t3-app/register_mcp.py "$@"; then
+        bashio::log.warning "Could not register $1 with T3 Code"
+    fi
+}
+register ha-mcp http://127.0.0.1:7682/mcp "$ha_mcp"
+register home-assistant http://127.0.0.1:7683/mcp "$core_mcp"

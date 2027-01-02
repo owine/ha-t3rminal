@@ -72,6 +72,24 @@ down.
 The log names every change made this way. In Codex's `workspace-write` mode, its own sandbox blocks
 `ha`, so Codex has to ask you to run it outside.
 
+**Home Assistant's MCP servers** gives agents the AI tools that you share in Home Assistant, also
+those of other apps, such as ESPHome Device Builder.
+
+1. In Home Assistant, go to Settings, Devices & services. An app with an MCP server of its own shows up
+   there as discovered, under "Model Context Protocol". Add it.
+2. Add the integration "Model Context Protocol Server". It shares everything at first, which is more
+   than 50 tools. In its options, turn off "Expose all AI tools" and choose what agents need, such as
+   "ESPHome Device Builder". Leave out "Device control" and "Home Assistant" if "Home Assistant tools"
+   is on here: they offer much the same.
+3. Turn on the option here and restart the app. In T3 Code, the tools are in the MCP server
+   "home-assistant".
+
+*The file options do not limit these tools.* ESPHome's, for example, can read and change its own
+`secrets.yaml`, and install firmware. Turn the option off if you do not trust what your agents work on.
+
+The log names each tool that an agent used, without its details. Home Assistant ends a request to
+another app after 30 seconds. ESPHome compiles and installs in the background, so that works.
+
 ### How devices reach T3 Code
 
 **T3 Code for other apps** lets your other apps reach T3 Code, such as the Tailscale app. Your home
@@ -225,6 +243,8 @@ once: they would share one T3 Connect identity.
 | `/app_configs is closed to agents: …` | Not everything in other apps' folders could be checked. They stay closed until it can |
 | `ha-mcp is not answering` | T3 Code started without waiting. Agents may miss the Home Assistant tools until their next thread |
 | `Could not install all of apt_packages`, `could not install all of pip_packages` | A name is wrong, or there was no internet. The app starts without them |
+| `T3 Code already has another MCP server of this name` | You added a server called "ha-mcp" or "home-assistant" in T3 Code. Rename yours and restart the app |
+| `Home Assistant has no MCP server yet` | Add the integration "Model Context Protocol Server" in Home Assistant, see "Options" |
 | `[ha] refused: …` | An agent tried something with `ha` that it may not do |
 | `another program holds port 7680` | Something took the place of the app's page, so the app stopped. Restart it. If it happens again, look at what your agents run |
 

@@ -217,12 +217,13 @@ class Gate(unittest.TestCase):
     def test_passes_on_few_headers(self):
         self.send("GET", "/core/logs", None, "Range: entries=:-9:\r\nAccept: text/x-log\r\n"
                   "Authorization: Bearer other\r\nX-Supervisor-Token: other\r\n"
+                  "Mcp-Param-X: y\r\nrange: entries=:-5:\r\n"
                   "Upgrade: websocket\r\n")
         headers = self.supervisor.seen[0][2]
         self.assertEqual(headers["Range"], "entries=:-9:")
         self.assertEqual(headers["Accept"], "text/x-log")
         self.assertEqual(headers["Authorization"], "Bearer the-token")
-        self.assertFalse({"X-Supervisor-Token", "Upgrade"} & headers.keys())
+        self.assertFalse({"X-Supervisor-Token", "Upgrade", "Mcp-Param-X", "range"} & headers.keys())
 
     def test_passes_on_errors(self):
         self.assertEqual(self.send("GET", "/missing")[0], 404)
